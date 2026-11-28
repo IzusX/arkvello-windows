@@ -16,6 +16,15 @@ the system clipboard. Windows.Storage needs a normal desktop token; a restricted
 execution sandbox returned E_ACCESSDENIED despite ordinary file I/O succeeding.
 See [stage 4 evidence](STAGE4-VALIDATION.md).
 
+## Local build cleanup
+
+After each completed development stage, remove obsolete publish copies and
+generated test fixtures under `build/`. Keep the current `build/portable-x64/`,
+the dependencies used for incremental builds and tests, and any fixtures needed
+to investigate an open issue. Save validation reports and useful logs before
+removing bulky test inputs and outputs. Tests can regenerate their fixtures on
+the next run.
+
 ## Prerequisites
 
 - Windows x64; Windows 11 is the intended UI target.
