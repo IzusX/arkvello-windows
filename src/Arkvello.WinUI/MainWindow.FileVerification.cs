@@ -15,7 +15,7 @@ namespace Arkvello;
 public sealed partial class MainWindow
 {
     // Application-owned integration checks, not injected user input. All file
-    // mutations use a new fixture directory; the system clipboard is untouched.
+    // mutations use a new fixture directory. Clipboard readback is opt-in.
     private async Task VerifyStage4(string evidenceDirectory)
     {
         var results = new List<object>();
@@ -164,6 +164,21 @@ public sealed partial class MainWindow
         await Navigate(folder, false);
         list.SelectedItem = entries.Single(e => e.FullPath == input);
         UpdateStatus();
+        var hashing = ShowHashes("SHA256");
+        var hashes = await WaitForDialog("Контрольные суммы");
+        string expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant();
+        var hashField = FindControls<TextBox>(hashes).Single();
+        record("Checksum dialog shows the selected Unicode file and a copyable SHA256 digest",
+            HashesMenu.Items.Count == 11 && hashes.PrimaryButtonText == "Копировать" &&
+            hashField.IsReadOnly && hashField.Text.Contains("SHA256: " + expectedHash, StringComparison.Ordinal) &&
+            hashField.Text.Contains(Path.GetFileName(input), StringComparison.Ordinal));
+        bool verifyClipboard = Environment.GetEnvironmentVariable("ARKVELLO_VERIFY_HASH_CLIPBOARD") == "1";
+        string hashText = hashField.Text;
+        InvokeDialogButton(hashes, verifyClipboard ? "Копировать" : "Закрыть");
+        await hashing;
+        if (verifyClipboard)
+            record("Copy button puts the complete checksum report on the Windows clipboard",
+                await Clipboard.GetContent().GetTextAsync() == hashText);
         Invoke(AddToArchiveButton);
         var add = await WaitForDialog("Добавить в архив");
         var format = FindControls<ComboBox>(add).Single(c => Equals(c.Header, "Формат"));

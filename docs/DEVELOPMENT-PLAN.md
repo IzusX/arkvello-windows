@@ -177,6 +177,9 @@ Status: in progress. Properties for filesystem selections use the Windows
 Shell sheet. Archive properties use WinUI and metadata supplied by 7-Zip.
 On Windows 11, desktop checks covered one and two filesystem files and archive
 members. The selected member's CRC, method and sizes matched the pinned CLI.
+The filesystem CRC/hash command uses the upstream hash service for all ten
+algorithms. Single-file and recursive selection digests match the pinned CLI.
+Hashing archive members and creating or verifying checksum files are still open.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PopulateHashMenu(HashesMenu);
         InitializePanels();
         windowPreferences = ReadWindowPreferences();
         RestoreWindowPreferences(windowPreferences);
@@ -902,7 +903,8 @@ public sealed partial class MainWindow : Window
 
     private PromptReply HandleEvent(ArchiveEvent e)
     {
-        if (e.Kind is ArchiveEventKind.Item or ArchiveEventKind.Issue or ArchiveEventKind.Column or ArchiveEventKind.Property or ArchiveEventKind.Detail) return new();
+        if (e.Kind is ArchiveEventKind.Item or ArchiveEventKind.Issue or ArchiveEventKind.Column or ArchiveEventKind.Property
+            or ArchiveEventKind.Detail or ArchiveEventKind.HashSummary or ArchiveEventKind.Digest) return new();
         if (e.Kind is ArchiveEventKind.Password or ArchiveEventKind.Overwrite or ArchiveEventKind.Memory)
         {
             var completion = new TaskCompletionSource<PromptReply>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -3,7 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
-public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail }
+public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail, HashSummary, Digest }
 public sealed record ArchiveColumn(uint Id, uint Type, string Name);
 public sealed record ArchiveDetail(uint Level, ArchiveColumn Column, string Value);
 public sealed record ArchiveProperty(uint Type, string Text, ulong Raw)
@@ -44,6 +44,7 @@ public sealed class ArchiveJob : SafeHandleZeroOrMinusOneIsInvalid
     private readonly List<ArchiveEntry> items = [];
     private readonly Dictionary<uint, ArchiveProperty> properties = [];
     internal List<ArchiveDetail> Details { get; } = [];
+    internal List<ArchiveEvent> HashEvents { get; } = [];
     private int passwordRequests;
     private bool retryPassword;
     private bool rememberPassword;
@@ -136,6 +137,7 @@ public sealed class ArchiveJob : SafeHandleZeroOrMinusOneIsInvalid
             if (e.Kind == ArchiveEventKind.Issue) lock (issues) issues.Add(e);
             if (e.Kind == ArchiveEventKind.Property) properties[e.Index] = new(e.Flags, e.Path1, e.Size1);
             if (e.Kind == ArchiveEventKind.Detail) Details.Add(new(e.Index, new(e.Code, e.Flags, e.Path2), e.Path1));
+            if (e.Kind is ArchiveEventKind.HashSummary or ArchiveEventKind.Digest) HashEvents.Add(e);
             if (e.Kind == ArchiveEventKind.Item)
                 items.Add(new(e.Index, e.Path1, (e.Flags & 1) != 0, (e.Flags & 2) != 0 ? e.Size1 : null, e.Size2,
                     (e.Flags & 4) != 0 ? DateTime.FromFileTimeUtc(checked((long)e.Time1)) : null));
@@ -240,7 +242,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 6;
+    internal const uint Abi = 7;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -279,6 +281,9 @@ internal static class NativeApi
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int av_columns(NativeArchive session, ArchiveJob job);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int av_property(NativeArchive session, ArchiveJob job, uint property);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern int av_details(NativeArchive session, ArchiveJob job, long index);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_hash(ArchiveJob job, string directory,
+        [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, uint count, string method);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_extract(NativeArchive session, ArchiveJob job, uint[] indices, uint count, string destination, int test,
         uint pathMode, uint overwriteMode, uint flags, string relativePrefix);

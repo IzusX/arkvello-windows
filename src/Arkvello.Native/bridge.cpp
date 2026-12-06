@@ -16,6 +16,7 @@
 #include "../../CPP/Windows/PropVariant.h"
 #include "../../CPP/Windows/System.h"
 #include "../../CPP/7zip/UI/Common/ArchiveExtractCallback.h"
+#include "../../CPP/7zip/UI/Common/HashCalc.h"
 #include "../../CPP/7zip/UI/Agent/Agent.h"
 #include "../../CPP/7zip/UI/Common/PropIDUtils.h"
 #include "../../CPP/7zip/UI/Common/Update.h"
@@ -558,7 +559,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 6; }
+uint32_t av_abi() { return 7; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -623,6 +624,100 @@ int32_t av_open(const wchar_t *path, void *value, void **result) { return OpenSe
 int32_t av_open_memory(const uint8_t *data, uint64_t size, const wchar_t *name, void *job, void **result) {
   if (!data || !size || size > (64u << 20)) { if (result) *result = nullptr; return E_INVALIDARG; }
   return OpenService(name, job, result, data, (size_t)size);
+}
+
+namespace {
+class HashCallback final : public IHashCallbackUI {
+  Job &job;
+  UString firstFile;
+
+  HRESULT FileError(const FString &path, DWORD error) {
+    AvEvent e{}; e.kind = 5; e.code = error ? error : ERROR_READ_FAULT; e.flags = 0x20000; e.path1 = path;
+    return job.emit(e);
+  }
+  HRESULT Path(const wchar_t *path) {
+    RINOK(job.check())
+    AvEvent e{}; e.kind = 6; e.path1 = path;
+    return job.emit(e);
+  }
+public:
+  explicit HashCallback(Job &value) : job(value) {}
+  HRESULT ScanError(const FString &path, DWORD error) override { return FileError(path, error); }
+  HRESULT ScanProgress(const CDirItemsStat &, const FString &path, bool) override { return Path(path); }
+  HRESULT StartScanning() override { return job.check(); }
+  HRESULT FinishScanning(const CDirItemsStat &) override { return job.check(); }
+  HRESULT SetNumFiles(UInt64) override { return job.check(); }
+  HRESULT SetTotal(UInt64 size) override { job.total = size; return job.check(); }
+  HRESULT SetCompleted(const UInt64 *size) override { return job.progress(size); }
+  HRESULT CheckBreak() override { return job.check(); }
+  HRESULT BeforeFirstFile(const CHashBundle &) override { return job.check(); }
+  HRESULT GetStream(const wchar_t *name, bool directory) override {
+    if (!directory && firstFile.IsEmpty()) firstFile = name;
+    return Path(name);
+  }
+  HRESULT OpenFileError(const FString &path, DWORD error) override {
+    RINOK(FileError(path, error))
+    return S_FALSE; // Continue reporting inaccessible items as upstream does.
+  }
+  HRESULT SetOperationResult(UInt64, const CHashBundle &, bool) override { return job.check(); }
+  HRESULT AfterLastFile(CHashBundle &hash) override {
+    RINOK(job.check())
+    if (hash.NumErrors) return S_OK; // Issues were emitted. Do not publish partial digests.
+    AvEvent summary{}; summary.kind = 14; summary.completed = hash.NumFiles; summary.total = hash.NumDirs;
+    summary.size1 = hash.FilesSize; summary.path1 = firstFile;
+    RINOK(job.emit(summary))
+    for (unsigned i = 0; i < hash.Hashers.Size(); ++i) {
+      const auto &hasher = hash.Hashers[i];
+      const UString name(hasher.Name);
+      for (unsigned group = k_HashCalc_Index_DataSum; group <= k_HashCalc_Index_NamesSum; ++group) {
+        char digest[k_HashCalc_DigestSize_Max * 2 + k_HashCalc_ExtraSize * 2 + 16];
+        hasher.WriteToString(group, digest);
+        const UString value(digest);
+        AvEvent e{}; e.kind = 15; e.code = group; e.path1 = name; e.path2 = value;
+        RINOK(job.emit(e))
+      }
+    }
+    return S_OK;
+  }
+};
+}
+
+int32_t av_hash(void *value, const wchar_t *directory, const wchar_t *const *names,
+    uint32_t count, const wchar_t *method) {
+  if (!value || !directory || !names || !count || !method || !*method) return E_INVALIDARG;
+  try {
+    auto &job = *static_cast<Job *>(value);
+    RINOK(job.check())
+    FString prefix(directory);
+    if (!NWindows::NFile::NName::GetRootPrefixSize(prefix)) return E_INVALIDARG;
+    prefix.Add_PathSepar();
+    NWildcard::CCensor censor;
+    for (uint32_t i = 0; i < count; ++i) {
+      RINOK(job.check())
+      const wchar_t *name = names[i];
+      if (!name || !*name || wcschr(name, L'\\') || wcschr(name, L'/') || wcschr(name, L':') ||
+          wcscmp(name, L".") == 0 || wcscmp(name, L"..") == 0) return E_INVALIDARG;
+      censor.AddPreItem_NoWildcard(name);
+    }
+    censor.AddPathsToCensor(NWildcard::k_RelatPath);
+    if (!censor.AllAreRelative()) return E_INVALIDARG;
+    // Keep logical names relative to the selected panel without changing the
+    // process-wide current directory or incorporating it into the name digest.
+    censor.Pairs.Front().Prefix = prefix;
+    Session services;
+    RINOK(LoadAdjacentCodecs(*services.codecs))
+    CExternalCodecs external;
+    external.GetCodecs = services.codecs;
+    external.GetHashers = services.codecs;
+    RINOK(external.Load())
+    CHashOptions options;
+    options.Methods.Add(method);
+    options.SymLinks.SetVal_as_Defined(true);
+    HashCallback callback(job);
+    AString error;
+    return HashCalc(&external, censor, options, error, &callback);
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; }
+    catch (...) { return E_FAIL; }
 }
 
 int32_t av_write_formats(void *value) {

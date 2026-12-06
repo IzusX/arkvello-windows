@@ -10,10 +10,12 @@ The first stage 6 change adds Windows Shell properties and a WinUI archive prope
 
 The desktop check confirmed Alt+Enter on one and two files on disk and on one and two members inside a 7z archive. The selected member's CRC, compression method and sizes matched the pinned 7-Zip CLI. The test window was closed without changing file properties.
 
+The filesystem checksum command uses the 7-Zip hash service. All ten algorithms matched the CLI for a Unicode filename and for recursive data and name aggregates. A sharing violation and cancellation produced no partial digest. The Windows 11 desktop check verified SHA-256 through the context menu and read back the complete report from the clipboard. The portable build compiled without warnings.
+
 # Rejected approaches
 
 The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
 
 # Next step
 
-Continue stage 6 with CRC and hash calculation for filesystem selections.
+Continue stage 6 with the benchmark. Hashing archive members and creating or verifying checksum files are still open.

@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <wchar.h>
-// ABI 6. All strings are UTF-16, borrowed only until the callback returns.
+// ABI 7. All strings are UTF-16, borrowed only until the callback returns.
 // Functions run synchronously on the caller's worker. A session is single-owner,
 // non-reentrant; cancel/pause are the only concurrent calls. Never close in use.
 struct AvEvent {
@@ -36,6 +36,10 @@ AV_API int32_t av_columns(void *session, void *job);
 AV_API int32_t av_property(void *session, void *job, uint32_t property);
 // A negative index (-1) requests archive-level properties instead of one member.
 AV_API int32_t av_details(void *session, void *job, int64_t index);
+// 14=hash summary (size1=bytes, completed=files, total=dirs, path1=first file).
+// 15=digest (code=aggregate group, path1=method, path2=formatted digest).
+AV_API int32_t av_hash(void *job, const wchar_t *directory, const wchar_t *const *names,
+  uint32_t count, const wchar_t *method);
 AV_API int32_t av_extract(void *session, void *job, const uint32_t *indices,
   uint32_t count, const wchar_t *destination, int test, uint32_t pathMode,
   uint32_t overwriteMode, uint32_t flags, const wchar_t *relativePrefix);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Arkvello.Services;
 
 string repo = Path.GetFullPath(args.Length > 0 ? args[0] : ".");
@@ -31,6 +32,7 @@ File.WriteAllText(text, "real UTF-8 data Ω");
 string child = FileSystemOperations.Create(input, "папка", true);
 File.WriteAllText(Path.Combine(child, "inner.txt"), "inside");
 Check("create exact Unicode file and folder", File.Exists(text) && Directory.Exists(child));
+VerifyHashes();
 Reject("create file never truncates existing data", () => FileSystemOperations.Create(input, "точный [1].txt", false));
 Reject("create existing folder reports conflict", () => FileSystemOperations.Create(input, "папка", true));
 string renamed = FileSystemOperations.Rename(text, "новое Ω.txt");
@@ -133,3 +135,71 @@ using (var job = new ArchiveJob(_ => new()))
     catch (OperationCanceledException) { Check("delete cancel preserves source", File.Exists(keep)); }
 }
 Console.WriteLine(root);
+
+void VerifyHashes()
+{
+    Dictionary<(string Method, string Group), string> Cli(string method, params string[] paths)
+    {
+        var start = new ProcessStartInfo(Path.Combine(repo, "build", "windows-x64", "7z.exe"))
+        {
+            WorkingDirectory = input, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (var argument in new[] { "h", "-scrc" + method, "-spd", "--" }.Concat(paths.Select(Path.GetFileName)))
+            start.ArgumentList.Add(argument!);
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(30000)) { process.Kill(); throw new TimeoutException("7-Zip hash comparison timed out."); }
+        if (process.ExitCode != 0) throw new InvalidOperationException(error.GetAwaiter().GetResult());
+        var digests = new Dictionary<(string Method, string Group), string>();
+        foreach (string line in output.GetAwaiter().GetResult().Split('\n'))
+        {
+            int group = line.IndexOf(" for data", StringComparison.Ordinal);
+            int separator = line.IndexOf(':');
+            if (group > 0 && separator > group)
+                digests[(line[..group].Trim(), line[(group + 5)..separator])] = line[(separator + 1)..].Trim();
+        }
+        return digests;
+    }
+
+    foreach (string method in new[] { "CRC32", "CRC64", "XXH64", "MD5", "SHA1", "SHA256", "SHA384", "SHA512", "SHA3-256", "BLAKE2sp", "*" })
+    {
+        using var job = new ArchiveJob(_ => new());
+        var (summary, outcome) = FileSystemOperations.CalculateHashes(input, [text], method, job);
+        var expected = Cli(method, text);
+        Check("exact Unicode file matches 7-Zip digest for " + method,
+            outcome.Succeeded && summary is { Files: 1, Folders: 0 } && summary.FirstFile == Path.GetFileName(text) &&
+            summary.Bytes == (ulong)new FileInfo(text).Length && summary.Digests.Count == expected.Count &&
+            summary.Digests.Count == (method == "*" ? 10 : 1) &&
+            summary.Digests.All(d => expected.GetValueOrDefault((d.Method, "data")) == d.Data));
+    }
+    using (var job = new ArchiveJob(_ => new()))
+    {
+        var (summary, outcome) = FileSystemOperations.CalculateHashes(input, [child, text], "*", job);
+        var expected = Cli("*", child, text);
+        Check("recursive selection matches 7-Zip data and relative-name aggregates for all algorithms",
+            outcome.Succeeded && summary is { Files: 2, Folders: 1 } && summary.Digests.Count == 10 &&
+            summary.Digests.All(d => expected.GetValueOrDefault((d.Method, "data")) == d.Data &&
+                expected.GetValueOrDefault((d.Method, "data and names")) == d.DataAndNames));
+    }
+    using (var job = new ArchiveJob(_ => new()))
+    using (File.Open(text, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        var (summary, outcome) = FileSystemOperations.CalculateHashes(input, [child, text], "CRC32", job);
+        Check("sharing violation names the file and exposes no partial checksum",
+            !outcome.Succeeded && summary == null && outcome.Issues.Any(e => e.Code == 32 && e.Path1 == text));
+    }
+    string large = Path.Combine(input, "cancel-hash.bin");
+    using (var stream = File.Create(large)) stream.SetLength(9 * 1024 * 1024);
+    ArchiveJob? cancel = null;
+    using (cancel = new ArchiveJob(e =>
+    {
+        if (e.Kind == ArchiveEventKind.Progress && e.Completed > 0) cancel!.Cancel();
+        return new();
+    }))
+    {
+        var (summary, outcome) = FileSystemOperations.CalculateHashes(input, [large], "*", cancel);
+        Check("hash cancellation during a read publishes no digest", outcome.Cancelled && summary == null);
+    }
+}

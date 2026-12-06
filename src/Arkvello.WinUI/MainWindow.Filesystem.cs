@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         DeleteButton.IsEnabled = DeleteMenu.IsEnabled = selected || CanDeleteArchiveItems;
         RenameMenu.IsEnabled = FilesystemReady && CurrentItem() != null;
         PropertiesMenu.IsEnabled = CanShowProperties;
+        HashesMenu.IsEnabled = selected;
         NewFolderMenu.IsEnabled = NewFileMenu.IsEnabled = PasteMenu.IsEnabled = FilesystemReady;
     }
     private async void OnCopyTo(object sender, RoutedEventArgs e) => await TransferDialog(false);

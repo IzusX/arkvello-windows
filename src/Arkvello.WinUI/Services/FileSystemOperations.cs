@@ -4,10 +4,31 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
+public sealed record FileDigest(string Method, string Data, string DataAndNames);
+public sealed record FileHashSummary(string FirstFile, ulong Files, ulong Folders, ulong Bytes, IReadOnlyList<FileDigest> Digests);
+
 // Filesystem commands never interpret a filename as a mask. Archive members use
 // their separate session/index contract and cannot enter this adapter.
 public static class FileSystemOperations
 {
+    public static (FileHashSummary? Summary, ArchiveResult Result) CalculateHashes(string directory,
+        IEnumerable<string> selected, string method, ArchiveJob job)
+    {
+        directory = Absolute(directory);
+        var names = selected.Select(Absolute).Distinct(StringComparer.Ordinal).Select(path =>
+            string.Equals(Path.GetDirectoryName(path), directory, StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileName(path) : throw new ArgumentException("Выберите элементы текущей папки.")).ToArray();
+        if (names.Length == 0) throw new ArgumentException("Выберите файлы или папки.");
+
+        job.HashEvents.Clear();
+        var result = new ArchiveResult(NativeApi.av_hash(job, directory, names, (uint)names.Length, method), job.Issues);
+        if (!result.Succeeded) return (null, result);
+        var summary = job.HashEvents.Single(e => e.Kind == ArchiveEventKind.HashSummary);
+        var digests = job.HashEvents.Where(e => e.Kind == ArchiveEventKind.Digest).GroupBy(e => e.Path1)
+            .Select(group => new FileDigest(group.Key, group.Single(e => e.Code == 1).Path2, group.Single(e => e.Code == 2).Path2)).ToArray();
+        return (new(summary.Path1, summary.Completed, summary.Total, summary.Size1, digests), result);
+    }
+
     public static string ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.') || name.EndsWith(' '))
