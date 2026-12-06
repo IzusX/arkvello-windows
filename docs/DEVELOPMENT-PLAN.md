@@ -180,6 +180,9 @@ members. The selected member's CRC, method and sizes matched the pinned CLI.
 The filesystem CRC/hash command uses the upstream hash service for all ten
 algorithms. Single-file and recursive selection digests match the pinned CLI.
 Hashing archive members and creating or verifying checksum files are still open.
+Both benchmark modes run the pinned 7-Zip core. The WinUI dialog shows the
+memory estimate, LZMA measurements and the full upstream log. Windows 11
+checks exercised both modes, stopping and restarting, and a resized dialog.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

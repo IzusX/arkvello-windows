@@ -342,6 +342,7 @@ try
     File.WriteAllText(Path.Combine(badPayload, "Arkvello.Native.dll"), "not a Windows DLL");
     Check("invalid native DLL has an actionable message", NativeDependencies.Check(badPayload)?.Contains("Windows x64", StringComparison.Ordinal) == true);
     CheckArchiveWriting();
+    CheckBenchmark();
     Make("sample.7z"); Make("encrypted.7z", "-pStage3FixtureOnly", "-mhe=on");
     using (var pausedHash = new ManualResetEventSlim())
     using (var hashJob = new ArchiveJob(e => { if (e.Kind == ArchiveEventKind.Paused) pausedHash.Set(); return new(); }))
@@ -729,4 +730,43 @@ catch
 {
     File.WriteAllText(Path.Combine(root, "checks.json"), JsonSerializer.Serialize(new { root, checks }, new JsonSerializerOptions { WriteIndented = true }));
     throw;
+}
+
+void CheckBenchmark()
+{
+    const uint threads = 1;
+    const ulong dictionary = 256 * 1024;
+    const int abort = unchecked((int)0x80004004);
+    Check("benchmark memory estimate distinguishes the test modes",
+        NativeApi.av_bench_memory(threads, dictionary, 1) > NativeApi.av_bench_memory(threads, dictionary, 0) &&
+        NativeApi.av_bench_memory(0, dictionary, 0) == 0);
+
+    foreach (int total in new[] { 0, 1 })
+    {
+        var events = new List<ArchiveEvent>();
+        using var job = new ArchiveJob(e => { events.Add(e); return new(); });
+        int hr = NativeApi.av_bench(job, threads, dictionary, 1, total);
+        var log = events.Where(e => e.Kind == ArchiveEventKind.BenchmarkLog).Select(e => e.Path1).ToArray();
+        File.WriteAllLines(Path.Combine(root, total == 0 ? "bench-lzma.log" : "bench-total.log"), log);
+        if (total == 0)
+        {
+            var phases = events.Where(e => e.Kind == ArchiveEventKind.BenchmarkSample).ToArray();
+            Check("LZMA benchmark emits final compression and decompression measurements",
+                hr == 0 && phases.Select(e => e.Code).SequenceEqual([0u, 1u]) && phases.All(e => e.Size1 > 0 && e.Size2 > 0));
+        }
+        else
+            Check("total benchmark completes with codec, hash and total rows", hr == 0 &&
+                log.Any(line => line.TrimStart().StartsWith("LZMA", StringComparison.OrdinalIgnoreCase)) &&
+                log.Any(line => line.TrimStart().StartsWith("SHA256", StringComparison.OrdinalIgnoreCase)) &&
+                log.Any(line => line.TrimStart().StartsWith("Tot:", StringComparison.Ordinal)));
+    }
+
+    ArchiveJob? stop = null;
+    using (stop = new ArchiveJob(e =>
+    {
+        if (e.Kind == ArchiveEventKind.BenchmarkLog && e.Path1.Contains("CPU Freq", StringComparison.Ordinal)) stop!.Cancel();
+        return new();
+    }))
+        Check("benchmark cancels cooperatively during frequency measurement",
+            NativeApi.av_bench(stop, threads, dictionary, 1, 0) == abort);
 }

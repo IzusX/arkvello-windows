@@ -12,10 +12,12 @@ The desktop check confirmed Alt+Enter on one and two files on disk and on one an
 
 The filesystem checksum command uses the 7-Zip hash service. All ten algorithms matched the CLI for a Unicode filename and for recursive data and name aggregates. A sharing violation and cancellation produced no partial digest. The Windows 11 desktop check verified SHA-256 through the context menu and read back the complete report from the clipboard. The portable build compiled without warnings.
 
+Both benchmark modes use the upstream core and passed on Windows 11. The WinUI checks verified stopping and restarting, normal and total output, and resizing. The Release portable build compiled without warnings.
+
 # Rejected approaches
 
 The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
 
 # Next step
 
-Continue stage 6 with the benchmark. Hashing archive members and creating or verifying checksum files are still open.
+Continue stage 6 with favorites and settings.

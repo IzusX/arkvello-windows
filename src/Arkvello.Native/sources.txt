@@ -1,5 +1,8 @@
 # Explicit service source closure; no FM/GUI window controls or inherited objects.
+C/7zCrc.c
+C/7zCrcOpt.c
 C/Alloc.c
+C/CpuArch.c
 C/Sort.c
 C/Threads.c
 CPP/Common/DynLimBuf.cpp
@@ -21,6 +24,7 @@ CPP/Windows/PropVariant.cpp
 CPP/Windows/PropVariantConv.cpp
 CPP/Windows/Registry.cpp
 CPP/Windows/System.cpp
+CPP/Windows/SystemInfo.cpp
 CPP/Windows/TimeUtils.cpp
 CPP/7zip/Archive/Common/ItemNameUtils.cpp
 CPP/7zip/Common/CreateCoder.cpp
@@ -45,6 +49,7 @@ CPP/7zip/UI/Agent/UpdateCallbackAgent.cpp
 CPP/7zip/UI/FileManager/FSFolderCopy.cpp
 CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
 CPP/7zip/UI/Common/ArchiveOpenCallback.cpp
+CPP/7zip/UI/Common/Bench.cpp
 CPP/7zip/UI/Common/DefaultName.cpp
 CPP/7zip/UI/Common/EnumDirItems.cpp
 CPP/7zip/UI/Common/ExtractingFilePath.cpp

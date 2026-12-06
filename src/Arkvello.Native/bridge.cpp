@@ -8,14 +8,17 @@
 #include <mutex>
 #include <vector>
 #include "bridge.h"
+#include "../../C/7zCrc.h"
 #include "../../CPP/Common/IntToString.h"
 #include "../../CPP/Common/MyInitGuid.h"
+#include "../../CPP/Common/StringConvert.h"
 #include "../../CPP/Windows/FileDir.h"
 #include "../../CPP/Windows/FileName.h"
 #include "../../CPP/Windows/Handle.h"
 #include "../../CPP/Windows/PropVariant.h"
 #include "../../CPP/Windows/System.h"
 #include "../../CPP/7zip/UI/Common/ArchiveExtractCallback.h"
+#include "../../CPP/7zip/UI/Common/Bench.h"
 #include "../../CPP/7zip/UI/Common/HashCalc.h"
 #include "../../CPP/7zip/UI/Agent/Agent.h"
 #include "../../CPP/7zip/UI/Common/PropIDUtils.h"
@@ -26,6 +29,10 @@
 #include "../../CPP/7zip/Compress/CopyCoder.h"
 
 HINSTANCE g_hInstance = nullptr;
+#ifdef Z7_LARGE_PAGES
+// Bench uses this flag in its report. The service uses normal pages.
+bool g_LargePagesMode = false;
+#endif
 // Bounded extraction of CFsFolderStat::Enumerate from upstream FSFolder.cpp.
 // Keeping this provider utility avoids linking unrelated drive/network/comment
 // providers into the archive service. Recheck against the pinned source on updates.
@@ -559,7 +566,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 7; }
+uint32_t av_abi() { return 8; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -716,6 +723,86 @@ int32_t av_hash(void *value, const wchar_t *directory, const wchar_t *const *nam
     HashCallback callback(job);
     AString error;
     return HashCalc(&external, censor, options, error, &callback);
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; }
+    catch (...) { return E_FAIL; }
+}
+
+namespace {
+constexpr UInt64 kMinBenchDictionary = 1u << kBenchMinDicLogSize;
+constexpr UInt64 kMaxBenchDictionary = (UInt64)1 << 32;
+
+class BenchOutput final : public IBenchPrintCallback, public IBenchCallback {
+  Job &job;
+  const UInt64 dictionary;
+  AString line;
+
+  HRESULT Sample(const CBenchInfo &info, bool final, bool decode) {
+    RINOK(job.check())
+    if (!final) return S_OK;
+    const UInt64 rating = decode ? info.GetRating_LzmaDec() : info.GetRating_LzmaEnc(dictionary);
+    AvEvent e{};
+    e.kind = 17; e.code = decode ? 1u : 0u; e.size1 = info.GetUnpackSizeSpeed();
+    e.size2 = rating; e.time1 = info.GetRatingPerUsage(rating);
+    e.completed = Benchmark_GetUsage_Percents(info.GetUsage());
+    return job.emit(e);
+  }
+public:
+  BenchOutput(Job &value, UInt64 dictionarySize) : job(value), dictionary(dictionarySize) {}
+  void Print(const char *text) override { line += text; }
+  void NewLine() override {
+    const UString text = GetUnicodeString(line);
+    AvEvent e{}; e.kind = 16; e.path1 = text;
+    job.emit(e);
+    line.Empty();
+  }
+  HRESULT CheckBreak() override { return job.check(); }
+  HRESULT SetEncodeResult(const CBenchInfo &info, bool final) override { return Sample(info, final, false); }
+  HRESULT SetDecodeResult(const CBenchInfo &info, bool final) override { return Sample(info, final, true); }
+};
+}
+
+uint64_t av_bench_memory(uint32_t threads, uint64_t dictionary, int total) {
+  if (!threads || threads > 4096 || dictionary < kMinBenchDictionary ||
+      dictionary > kMaxBenchDictionary || (dictionary & 1023)) return 0;
+  return GetBenchMemoryUsage(threads, 5, dictionary, total != 0);
+}
+
+int32_t av_bench(void *value, uint32_t threads, uint64_t dictionary,
+    uint32_t milliseconds, int total) {
+  if (!value || !milliseconds || milliseconds > 4000) return E_INVALIDARG;
+  const UInt64 memory = av_bench_memory(threads, dictionary, total);
+  if (!memory) return E_INVALIDARG;
+  try {
+    auto &job = *static_cast<Job *>(value);
+    RINOK(job.check())
+    // The upstream frequency probe has mutable process-wide state.
+    static std::mutex benchmark;
+    std::unique_lock<std::mutex> lock(benchmark, std::try_to_lock);
+    if (!lock.owns_lock()) return HRESULT_FROM_WIN32(ERROR_BUSY);
+    size_t ram = 0;
+    if (NWindows::NSystem::GetRamSize(ram) && memory > ram) return E_OUTOFMEMORY;
+    static std::once_flag crc;
+    std::call_once(crc, CrcGenerateTable);
+    Session services;
+    RINOK(LoadAdjacentCodecs(*services.codecs))
+    CExternalCodecs external;
+    external.GetCodecs = services.codecs;
+    external.GetHashers = services.codecs;
+    RINOK(external.Load())
+    CObjectVector<CProperty> props;
+    auto addNumber = [&](const wchar_t *name, UInt32 number) {
+      auto &prop = props.AddNew(); prop.Name = name; prop.Value.Add_UInt32(number);
+    };
+    addNumber(L"mt", threads);
+    addNumber(L"d", (UInt32)(dictionary >> 10));
+    props.Back().Value.Add_Char('k');
+    addNumber(L"timems", milliseconds);
+    if (total) {
+      auto &method = props.AddNew(); method.Name = "m"; method.Value = "*";
+    }
+    BenchOutput output(job, dictionary);
+    RINOK(Bench(&external, &output, total ? nullptr : &output, props, 1, false))
+    return job.check();
   } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; }
     catch (...) { return E_FAIL; }
 }

@@ -137,7 +137,10 @@
         <MenuFlyoutSubItem x:Name="ThemeMenu" Text="Тема"><ToggleMenuFlyoutItem Text="Системная" Tag="Default" Click="OnTheme"/><ToggleMenuFlyoutItem Text="Светлая" Tag="Light" Click="OnTheme"/><ToggleMenuFlyoutItem Text="Тёмная" Tag="Dark" Click="OnTheme"/></MenuFlyoutSubItem>
       </MenuBarItem>
       <MenuBarItem Title="Избранное" IsEnabled="False"/>
-      <MenuBarItem Title="Сервис" IsEnabled="False"/>
+      <MenuBarItem Title="Сервис">
+        <MenuFlyoutItem Text="Тест производительности…" Click="OnBenchmark"/>
+        <MenuFlyoutItem Text="Тест производительности всех методов…" Tag="Total" Click="OnBenchmark"/>
+      </MenuBarItem>
       <MenuBarItem Title="Справка"><MenuFlyoutItem Text="О технической сборке" Click="OnAbout"/></MenuBarItem>
     </MenuBar>
     <Grid x:Name="NavigationBand" Grid.Row="1"/>

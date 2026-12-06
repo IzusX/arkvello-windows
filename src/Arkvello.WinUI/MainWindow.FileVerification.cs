@@ -179,6 +179,60 @@ public sealed partial class MainWindow
         if (verifyClipboard)
             record("Copy button puts the complete checksum report on the Windows clipboard",
                 await Clipboard.GetContent().GetTextAsync() == hashText);
+        var bench = ShowBenchmark(false, milliseconds: 1);
+        var benchmark = await WaitForDialog("Тест производительности");
+        FindControls<NumberBox>(benchmark).Single(control => Equals(control.Header, "Потоки")).Value = 1;
+        FindControls<ComboBox>(benchmark).Single(control => Equals(control.Header, "Словарь")).SelectedIndex = 0;
+        var startBench = FindControls<Button>(benchmark).Single(button => Equals(button.Content, "Запустить"));
+        var stopBench = FindControls<Button>(benchmark).Single(button => Equals(button.Content, "Остановить"));
+        async Task WaitForBenchmark()
+        {
+            for (int i = 0; i < 400 && !startBench.IsEnabled; i++) await Task.Delay(25);
+        }
+        Invoke(startBench);
+        for (int i = 0; i < 40 && !stopBench.IsEnabled; i++) await Task.Delay(25);
+        record("benchmark runs off the UI thread with settings locked", stopBench.IsEnabled && !startBench.IsEnabled);
+        Invoke(stopBench);
+        await WaitForBenchmark();
+        record("stopping the benchmark enables a fresh run",
+            startBench.IsEnabled && Equals(startBench.Content, "Повторить") &&
+            FindControls<TextBlock>(benchmark).Any(control => control.Text == "Тест остановлен."));
+        Invoke(startBench);
+        for (int i = 0; i < 40 && startBench.IsEnabled; i++) await Task.Delay(25);
+        await WaitForBenchmark();
+        record("restarted benchmark reports real compression and decompression results",
+            startBench.IsEnabled && FindControls<TextBlock>(benchmark).Any(control => control.Text == "Тест завершён.") &&
+            FindControls<TextBlock>(benchmark).Any(control => control.Text.Contains("Сжатие ·", StringComparison.Ordinal) &&
+                control.Text.Contains("Распаковка ·", StringComparison.Ordinal) && control.Text.Contains("MIPS", StringComparison.Ordinal)) &&
+            FindControls<TextBox>(benchmark).Any(control => control.Text.Contains("Compiler:", StringComparison.Ordinal)));
+        InvokeDialogButton(benchmark, "Закрыть");
+        await bench;
+
+        bench = ShowBenchmark(true, milliseconds: 1);
+        benchmark = await WaitForDialog("Тест всех методов");
+        FindControls<NumberBox>(benchmark).Single(control => Equals(control.Header, "Потоки")).Value = 1;
+        FindControls<ComboBox>(benchmark).Single(control => Equals(control.Header, "Словарь")).SelectedIndex = 0;
+        startBench = FindControls<Button>(benchmark).Single(button => Equals(button.Content, "Запустить"));
+        Invoke(startBench);
+        for (int i = 0; i < 40 && startBench.IsEnabled; i++) await Task.Delay(25);
+        await WaitForBenchmark();
+        var benchLog = FindControls<TextBox>(benchmark).Single(control => Equals(control.Header, "Журнал 7-Zip"));
+        record("total benchmark dialog reports codec, hash and summary rows",
+            startBench.IsEnabled && benchLog.Text.Contains("LZMA", StringComparison.Ordinal) &&
+            benchLog.Text.Contains("SHA256", StringComparison.Ordinal) && benchLog.Text.Contains("Tot:", StringComparison.Ordinal) &&
+            FindControls<TextBlock>(benchmark).Any(control => control.Text == "Тест завершён."));
+        var fullSize = AppWindow.Size;
+        try
+        {
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(670, 500));
+            await Task.Delay(180);
+            record("resized benchmark remains readable and can be closed",
+                benchLog.ActualWidth > 100 && benchLog.ActualHeight > 40 &&
+                FindControls<Button>(benchmark).Any(button => Equals(button.Content, "Закрыть") && button.ActualWidth > 0));
+        }
+        finally { AppWindow.Resize(fullSize); }
+        InvokeDialogButton(benchmark, "Закрыть");
+        await bench;
         Invoke(AddToArchiveButton);
         var add = await WaitForDialog("Добавить в архив");
         var format = FindControls<ComboBox>(add).Single(c => Equals(c.Header, "Формат"));

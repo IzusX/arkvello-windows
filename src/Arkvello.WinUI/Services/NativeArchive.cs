@@ -3,7 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
-public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail, HashSummary, Digest }
+public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail, HashSummary, Digest, BenchmarkLog, BenchmarkSample }
 public sealed record ArchiveColumn(uint Id, uint Type, string Name);
 public sealed record ArchiveDetail(uint Level, ArchiveColumn Column, string Value);
 public sealed record ArchiveProperty(uint Type, string Text, ulong Raw)
@@ -242,7 +242,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 7;
+    internal const uint Abi = 8;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -284,6 +284,10 @@ internal static class NativeApi
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_hash(ArchiveJob job, string directory,
         [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, uint count, string method);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern ulong av_bench_memory(uint threads, ulong dictionary, int total);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int av_bench(ArchiveJob job, uint threads, ulong dictionary, uint milliseconds, int total);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_extract(NativeArchive session, ArchiveJob job, uint[] indices, uint count, string destination, int test,
         uint pathMode, uint overwriteMode, uint flags, string relativePrefix);
