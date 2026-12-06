@@ -34,7 +34,7 @@ public sealed partial class MainWindow : Window
     private ListViewBase list => activePanel.List;
     private List<Column> columns => activePanel.Columns;
     private string view { get => activePanel.View; set => activePanel.View = value; }
-    private int scalePercent = InterfaceScale.Load();
+    private int scalePercent = 100;
     private bool busy, closing;
     private bool configuring;
     private bool operationCancelled;
@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
         InitializePanels();
         windowPreferences = ReadWindowPreferences();
         RestoreWindowPreferences(windowPreferences);
+        InitializeFavorites();
         foreach (int percent in InterfaceScale.Percentages)
         {
             var item = new ToggleMenuFlyoutItem { Text = percent + "%" + (percent == 100 ? " (по умолчанию)" : ""), Tag = percent, IsChecked = percent == scalePercent };
@@ -391,7 +392,7 @@ public sealed partial class MainWindow : Window
         ConfigureSelectionInput(pane, list);
         ConfigureFileInput(list);
         string template;
-        bool useShell = pane.ArchiveSession == null;
+        bool useShell = realFileIcons && pane.ArchiveSession == null;
         int iconSize = view switch { "LargeIcons" => 36, "SmallIcons" => 20, _ => 18 };
         string icon = ItemIcon(iconSize, useShell);
         if (details)
@@ -405,9 +406,12 @@ public sealed partial class MainWindow : Window
                 char time = c.Property switch { "ModifiedText" => 'M', "Created" => 'C', "Accessed" => 'A', _ => '\0' };
                 if (time != '\0') binding = $"Converter={{StaticResource FileTimeConverter}}, ConverterParameter={time}{pane.TimePrecision}{(pane.TimeUtc ? 'U' : 'L')}";
                 string text = "<TextBlock Text='{Binding " + binding + "}' FontSize='14' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='16,0,12,0'" + (c.Property == "SizeText" ? " TextAlignment='Right'" : "") + "/>";
-                template += c.Property == "Name"
-                    ? "<Grid Grid.Column='" + i + "' Margin='16,0,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='26'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" + icon + "<TextBlock Tag='FileName' Grid.Column='1' Text='{Binding Name}' FontSize='14' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/></Grid>"
-                    : "<Grid Grid.Column='" + i + "'>" + text + "</Grid>";
+                string content = c.Property == "Name"
+                    ? "<Grid Margin='16,0,0,0'><Grid.ColumnDefinitions><ColumnDefinition Width='26'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>" + icon + "<TextBlock Tag='FileName' Grid.Column='1' Text='{Binding Name}' FontSize='14' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,12,0'/></Grid>"
+                    : text;
+                template += gridLines
+                    ? "<Border Grid.Column='" + i + "' BorderThickness='0,0,1,1' BorderBrush='{ThemeResource DividerStrokeColorDefaultBrush}'>" + content + "</Border>"
+                    : "<Grid Grid.Column='" + i + "'>" + content + "</Grid>";
             }
             template += "</Grid>";
         }
@@ -518,13 +522,25 @@ public sealed partial class MainWindow : Window
     }
     private void OnScale(object sender, RoutedEventArgs e)
     {
-        if (!busy && !configuring)
+        if (SelectionReady && sender is ToggleMenuFlyoutItem { Tag: int percent })
         {
-            scalePercent = (int)((ToggleMenuFlyoutItem)sender).Tag;
-            ApplyInterfaceScale();
-            foreach (var pane in panels) pane.RefreshIcons?.Invoke();
-            if (!InterfaceScale.TrySave(scalePercent)) ShowError("Масштаб применён, но сохранить его не удалось. Проверьте доступ к папке настроек Arkvello.");
+            if (StoreWindowPreferences(CaptureWindowPreferences(twoPanels) with { ScalePercent = percent }))
+                ApplyScale(percent);
+            else ShowError("Не удалось сохранить масштаб. Проверьте доступ к папке настроек Arkvello.");
         }
+        UpdateScaleMenu();
+    }
+
+    private void ApplyScale(int percent)
+    {
+        scalePercent = percent;
+        ApplyInterfaceScale();
+        foreach (var pane in panels) pane.RefreshIcons?.Invoke();
+        UpdateScaleMenu();
+    }
+
+    private void UpdateScaleMenu()
+    {
         foreach (ToggleMenuFlyoutItem item in ScaleMenu.Items) item.IsChecked = (int)item.Tag == scalePercent;
     }
 
@@ -556,10 +572,19 @@ public sealed partial class MainWindow : Window
     {
         foreach (var pane in panels) UpdatePanelStatus(pane);
         MarkModeMenu.IsChecked = markMode;
+        FavoritesMenu.IsEnabled = SelectionReady;
         UpdateTimeMenu();
         UpdateFileCommands();
     }
     private string Location => archive != null ? archivePath + " | " + archivePrefix : directory;
+
+    private static bool ArchiveFolderExists(ArchiveSession session, string prefix) =>
+        prefix.Length == 0 || session.Entries.Any(entry =>
+        {
+            string item = entry.Path.Replace('\\', '/');
+            return item.StartsWith(prefix, StringComparison.Ordinal) ||
+                (entry.IsDirectory && prefix.EndsWith('/') && item.AsSpan().SequenceEqual(prefix.AsSpan(0, prefix.Length - 1)));
+        });
 
     private async Task Navigate(string path, bool remember = true)
     {
@@ -570,12 +595,7 @@ public sealed partial class MainWindow : Window
         {
             string prefix = path.Length < archiveAddress.Length ? "" : path[archiveAddress.Length..].Replace('\\', '/').Trim('/');
             if (prefix.Length > 0) prefix += "/";
-            if (prefix.Length == 0 || archiveEntries.Any(entry =>
-            {
-                string item = entry.Path.Replace('\\', '/');
-                return item.StartsWith(prefix, StringComparison.Ordinal) ||
-                    (entry.IsDirectory && item.AsSpan().SequenceEqual(prefix.AsSpan(0, prefix.Length - 1)));
-            }))
+            if (ArchiveFolderExists(archiveSession, prefix))
             {
                 if (remember && archivePrefix != prefix) history.Push(CurrentLocation);
                 archivePrefix = prefix;
@@ -815,7 +835,7 @@ public sealed partial class MainWindow : Window
                 }
                 return HandleEvent(e);
             });
-            created.SetMemoryLimit(MemoryPreference.Load());
+            created.SetMemoryLimit(extractionMemoryLimit);
         }
         catch (Exception error) { created?.Dispose(); ShowError(error.Message); return null; }
         using var job = created;
@@ -972,7 +992,11 @@ public sealed partial class MainWindow : Window
             var answer = await promptDialog.ShowAsync();
             response = answer == ContentDialogResult.Primary ? new(1) : answer == ContentDialogResult.Secondary ? new(4) : new(-1);
             if (answer == ContentDialogResult.Primary && remember.IsChecked == true)
-                try { MemoryPreference.Save(savedLimit); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowError("Разрешение применено, но сохранить предел не удалось: " + error.Message); }
+            {
+                if (StoreWindowPreferences(CaptureWindowPreferences(twoPanels) with { ExtractionMemoryLimit = savedLimit }))
+                    extractionMemoryLimit = savedLimit;
+                else ShowError("Разрешение применено, но сохранить предел не удалось.");
+            }
         }
         else
         {
@@ -1121,6 +1145,16 @@ public sealed partial class MainWindow : Window
         if (suppressRenameKeyRelease && e.Key is VirtualKey.Enter or VirtualKey.Escape) { e.Handled = true; return; }
         if (busy || configuring || renameBox != null) return;
         bool alt = KeyDown(VirtualKey.Menu), ctrl = KeyDown(VirtualKey.Control), shift = KeyDown(VirtualKey.Shift);
+        if (e.Key is >= VirtualKey.Number0 and <= VirtualKey.Number9 &&
+            (alt || (FocusInActiveList() && KeyDown(VirtualKey.RightControl))))
+        {
+            e.Handled = true;
+            if (e.KeyStatus.WasKeyDown) return;
+            int slot = (int)e.Key - (int)VirtualKey.Number0;
+            if (shift) SaveFavorite(slot);
+            else await OpenFavorite(slot);
+            return;
+        }
         if (!alt && !ctrl && !shift && e.Key == VirtualKey.F9)
         {
             e.Handled = true;

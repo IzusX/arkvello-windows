@@ -183,6 +183,12 @@ Hashing archive members and creating or verifying checksum files are still open.
 Both benchmark modes run the pinned 7-Zip core. The WinUI dialog shows the
 memory estimate, LZMA measurements and the full upstream log. Windows 11
 checks exercised both modes, stopping and restarting, and a resized dialog.
+Favorites stores ten numbered locations, including folders in nested archives.
+The Settings dialog applies theme, scale, file icons, grid lines, auto-refresh
+and the extraction memory limit through the Arkvello profile. Existing scale
+and memory values are read from their previous files when necessary.
+Work-folder policy, external programs and the remaining upstream settings
+are still open.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

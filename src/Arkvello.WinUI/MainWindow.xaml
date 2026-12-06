@@ -136,8 +136,14 @@
         <MenuFlyoutSubItem x:Name="ScaleMenu" Text="Масштаб основного окна"/>
         <MenuFlyoutSubItem x:Name="ThemeMenu" Text="Тема"><ToggleMenuFlyoutItem Text="Системная" Tag="Default" Click="OnTheme"/><ToggleMenuFlyoutItem Text="Светлая" Tag="Light" Click="OnTheme"/><ToggleMenuFlyoutItem Text="Тёмная" Tag="Dark" Click="OnTheme"/></MenuFlyoutSubItem>
       </MenuBarItem>
-      <MenuBarItem Title="Избранное" IsEnabled="False"/>
+      <MenuBarItem x:Name="FavoritesMenu" Title="Избранное">
+        <MenuFlyoutSubItem x:Name="SaveFavoriteMenu" Text="Сохранить текущий путь"/>
+        <MenuFlyoutSubItem x:Name="RemoveFavoriteMenu" Text="Удалить из избранного"/>
+        <MenuFlyoutSeparator/>
+      </MenuBarItem>
       <MenuBarItem Title="Сервис">
+        <MenuFlyoutItem Text="Настройки…" Click="OnSettings"/>
+        <MenuFlyoutSeparator/>
         <MenuFlyoutItem Text="Тест производительности…" Click="OnBenchmark"/>
         <MenuFlyoutItem Text="Тест производительности всех методов…" Tag="Total" Click="OnBenchmark"/>
       </MenuBarItem>

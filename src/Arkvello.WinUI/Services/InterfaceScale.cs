@@ -19,15 +19,4 @@ internal static class InterfaceScale
         return 100;
     }
 
-    public static bool TrySave(int percent)
-    {
-        if (!Percentages.Contains(percent)) return false;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(percent));
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
 }

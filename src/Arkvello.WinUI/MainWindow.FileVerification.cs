@@ -111,6 +111,7 @@ public sealed partial class MainWindow
             Record("archive rows keep native Fluent fallback and make no shell requests", activePanel.RefreshIcons == null);
             await VerifyPanels(output, fixture, renamedPath, target, Record);
             await VerifyFileNavigationAndSelection(fixture, Record);
+            await VerifyFavorites(fixture, Record);
             await VerifyShellDrop(fixture, target, Record);
             await VerifyArchiveCommands(fixture, Record);
             await VerifyCloseDuringTransfer(fixture, Record);
@@ -121,6 +122,42 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(output, "client-checks.json"), JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
             if (!closing) RequestClose();
         }
+    }
+
+    private async Task VerifyFavorites(string fixture, Action<string, bool> record)
+    {
+        string target = Directory.CreateDirectory(Path.Combine(fixture, "Избранное Ω")).FullName;
+        string archivePath = Path.Combine(target, "outer.zip");
+        using (var outer = System.IO.Compression.ZipFile.Open(archivePath, System.IO.Compression.ZipArchiveMode.Create))
+        using (var stream = outer.CreateEntry("nested Ω.zip").Open())
+        using (var inner = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create))
+        using (var file = new StreamWriter(inner.CreateEntry("папка Ω/file.txt").Open()))
+            file.Write("bookmark fixture");
+
+        await Navigate(target);
+        SaveFavorite(1);
+        await Navigate(fixture);
+        await OpenFavorite(1);
+        record("a numbered favorite opens the saved Unicode folder in the active pane",
+            archiveSession == null && directory == target && history.Peek().Path == fixture);
+
+        await OpenArchive(archivePath, true);
+        await OpenNestedArchive(entries.Single(item => item.Name == "nested Ω.zip"));
+        await OpenItem(entries.Single(item => item.IsDirectory && item.Name == "папка Ω"));
+        SaveFavorite(2);
+        await Navigate(fixture);
+        await OpenFavorite(2);
+        record("an archive favorite reopens the nested archive and its exact internal folder",
+            archiveSession?.Parent?.RootPath == archivePath && archivePrefix == "папка Ω/" &&
+            entries.Single().Name == "file.txt" && history.Peek().Path == fixture);
+
+        var current = archiveSession;
+        SetFavorite(3, favorites[2]! with { Prefix = "missing/" });
+        await OpenFavorite(3);
+        record("a missing archive favorite keeps the original session, folder and navigation history",
+            ReferenceEquals(archiveSession, current) && archivePrefix == "папка Ω/" && history.Peek().Path == fixture && Notice.IsOpen);
+        await GoBack();
+        record("back from a favorite restores the previous filesystem folder", directory == fixture && archiveSession == null);
     }
 
     private async Task VerifyArchiveCommands(string fixture, Action<string, bool> record)

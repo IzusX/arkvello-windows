@@ -46,12 +46,15 @@ public sealed partial class MainWindow
 
     private void OnAutoRefresh(object sender, RoutedEventArgs e)
     {
-        if (SelectionReady)
-        {
-            autoRefresh = !autoRefresh;
-            foreach (var pane in panels) UpdateFolderWatch(pane);
-        }
+        if (SelectionReady) SetAutoRefresh(!autoRefresh);
+        else AutoRefreshMenu.IsChecked = autoRefresh;
+    }
+
+    private void SetAutoRefresh(bool enabled)
+    {
+        autoRefresh = enabled;
         AutoRefreshMenu.IsChecked = autoRefresh;
+        foreach (var pane in panels) UpdateFolderWatch(pane);
     }
 
     private void UpdateFolderWatch(PanelState pane)

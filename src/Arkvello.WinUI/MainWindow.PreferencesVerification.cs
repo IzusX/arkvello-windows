@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 
 namespace Arkvello;
@@ -16,6 +19,29 @@ public sealed partial class MainWindow
             checks.Add(new { name, passed });
             if (!passed) Environment.ExitCode = 1;
         }
+        static IEnumerable<T> Controls<T>(DependencyObject root) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is T match) yield return match;
+                foreach (var nested in Controls<T>(child)) yield return nested;
+            }
+        }
+        async Task<ContentDialog> SettingsDialog()
+        {
+            for (int i = 0; i < 80; i++)
+            {
+                if (currentDialog is { ActualHeight: > 0 } dialog && Equals(dialog.Title, "Настройки")) return dialog;
+                await Task.Delay(25);
+            }
+            throw new InvalidOperationException("Settings dialog did not open.");
+        }
+        static void Press(ContentDialog dialog, string label)
+        {
+            var button = Controls<Button>(dialog).Single(control => Equals(control.Content, label));
+            ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(button).GetPattern(PatternInterface.Invoke)).Invoke();
+        }
 
         try
         {
@@ -28,9 +54,39 @@ public sealed partial class MainWindow
                     left.Columns[0] == new Column("Имя", "Name", 420) && splitRatio == .5);
                 Check($"{mode} settings default to empty histories and enabled auto-refresh",
                     recentPaths.Count == 0 && transferDestinations.Count == 0 && extractDestinations.Count == 0 && autoRefresh);
+                Check($"{mode} settings default to an empty favorites menu and standard list options",
+                    favorites.All(location => location == null) && realFileIcons && !gridLines &&
+                    scalePercent == 100 && extractionMemoryLimit == ulong.MaxValue);
             }
             if (mode == "write")
             {
+                var settings = ShowSettings();
+                var dialog = await SettingsDialog();
+                var memory = Controls<TextBox>(dialog).Single(field => Equals(field.Header, "Предел памяти распаковки, МиБ"));
+                memory.Text = "invalid";
+                Press(dialog, "Применить");
+                await Task.Delay(100);
+                Check("invalid memory limit keeps the dialog open and changes no settings",
+                    currentDialog == dialog && extractionMemoryLimit == ulong.MaxValue &&
+                    Controls<InfoBar>(dialog).Any(message => message.IsOpen));
+                Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Значки файлов из Проводника")).IsChecked = false;
+                Press(dialog, "Отмена");
+                await settings;
+                Check("cancelling settings discards edits", realFileIcons && !gridLines && extractionMemoryLimit == ulong.MaxValue);
+
+                settings = ShowSettings();
+                dialog = await SettingsDialog();
+                Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Значки файлов из Проводника")).IsChecked = false;
+                Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Линии сетки в таблице")).IsChecked = true;
+                var scale = Controls<ComboBox>(dialog).Single(field => Equals(field.Header, "Масштаб основного окна"));
+                scale.SelectedItem = scale.Items.Cast<ComboBoxItem>().Single(item => Equals(item.Tag, 90));
+                Controls<TextBox>(dialog).Single(field => Equals(field.Header, "Предел памяти распаковки, МиБ")).Text = "2048";
+                Press(dialog, "Применить");
+                await settings;
+                Check("applying settings updates both file-list rendering and the extraction limit",
+                    !realFileIcons && gridLines && scalePercent == 90 && left.RefreshIcons == null &&
+                    extractionMemoryLimit == 2048 * BytesPerMiB);
+
                 OnTheme(ThemeMenu.Items[2], new RoutedEventArgs());
                 await SetTwoPanels(true);
                 ResizePanels((ListBand.ActualWidth - 8) * .13);
@@ -48,6 +104,11 @@ public sealed partial class MainWindow
                 OnView(new MenuFlyoutItem { Tag = "List" }, new RoutedEventArgs());
                 string location = Directory.CreateDirectory(Path.Combine(output, "recent")).FullName;
                 await Navigate(location);
+                SaveFavorite(0);
+                SaveFavorite(9);
+                SetFavorite(9, null);
+                Check("one slot can be removed without clearing another",
+                    favorites[0]?.Path == location && favorites[9] == null);
                 RememberPath(transferDestinations, Path.Combine(output, "transfer"));
                 RememberPath(extractDestinations, Path.Combine(output, "extract"));
                 OnAutoRefresh(AutoRefreshMenu, new RoutedEventArgs());
@@ -81,6 +142,10 @@ public sealed partial class MainWindow
                     recentPaths.SequenceEqual([Path.Combine(output, "recent")]) &&
                     transferDestinations.SequenceEqual([Path.Combine(output, "transfer")]) &&
                     extractDestinations.SequenceEqual([Path.Combine(output, "extract")]));
+                Check("new process restores the numbered favorite and applied settings",
+                    favorites[0]?.Path == Path.Combine(output, "recent") && favorites[9] == null &&
+                    !realFileIcons && gridLines && scalePercent == 90 && extractionMemoryLimit == 2048 * BytesPerMiB &&
+                    left.RefreshIcons == null && right.RefreshIcons == null);
                 Check("new process opens maximized and retains the stored normal position and size",
                     windowBounds == windowPreferences.Bounds && windowBounds?.Maximized == true &&
                     ((OverlappedPresenter)AppWindow.Presenter).State == OverlappedPresenterState.Maximized);
@@ -93,7 +158,8 @@ public sealed partial class MainWindow
                 Check("previous settings format preserves panes and uses defaults for later settings",
                     twoPanels && WindowHost.RequestedTheme == ElementTheme.Dark && left.View == "SmallIcons" &&
                     left.TimePrecision == "M" && !left.TimeUtc && autoRefresh && recentPaths.Count == 0 &&
-                    windowBounds?.Maximized == false);
+                    windowBounds?.Maximized == false && favorites.All(location => location == null) &&
+                    realFileIcons && !gridLines && scalePercent == 100 && extractionMemoryLimit == ulong.MaxValue);
             }
         }
         catch (Exception error)

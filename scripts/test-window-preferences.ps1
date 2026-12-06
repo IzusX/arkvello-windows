@@ -9,7 +9,8 @@ $settings = Join-Path $output 'window.json'
 $checks = foreach ($mode in 'write','read','legacy','corrupt') {
     if ($mode -eq 'legacy') {
         $legacy = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json -AsHashtable
-        foreach ($name in 'RecentPaths','TransferDestinations','ExtractDestinations','Bounds','AutoRefresh') { $legacy.Remove($name) }
+        foreach ($name in 'RecentPaths','TransferDestinations','ExtractDestinations','Bounds','AutoRefresh',
+            'Favorites','ScalePercent','ExtractionMemoryLimit','RealFileIcons','GridLines') { $legacy.Remove($name) }
         foreach ($pane in $legacy.Left,$legacy.Right) {
             $pane.Remove('TimePrecision')
             $pane.Remove('TimeUtc')

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arkvello.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,8 +16,12 @@ public sealed partial class MainWindow
         double SplitRatio = .5, PanePreferences? Left = null, PanePreferences? Right = null,
         string?[]? RecentPaths = null, string?[]? TransferDestinations = null, string?[]? ExtractDestinations = null,
         WindowBounds? Bounds = null, bool AutoRefresh = true,
-        Dictionary<string, CompressionPreset>? Compression = null, string ArchiveFormat = "7z");
+        Dictionary<string, CompressionPreset>? Compression = null, string ArchiveFormat = "7z",
+        FavoriteLocation?[]? Favorites = null, int? ScalePercent = null, ulong? ExtractionMemoryLimit = null,
+        bool RealFileIcons = true, bool GridLines = false);
 
+    private static readonly string DefaultWindowPreferencesPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arkvello", "window.json");
     private readonly string? windowPreferencesPath = GetWindowPreferencesPath();
     private readonly WindowPreferences windowPreferences;
     private string initialWindowPreferences = "";
@@ -29,7 +34,7 @@ public sealed partial class MainWindow
         int test = Array.IndexOf(args, "--verify-preferences");
         if (test >= 0 && args.Length > test + 2) return Path.Combine(args[test + 1], "window.json");
         if (args.Any(arg => arg is "--verify-stage3" or "--verify-stage4" or "--measure-list")) return null;
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arkvello", "window.json");
+        return DefaultWindowPreferencesPath;
     }
 
     private WindowPreferences ReadWindowPreferences()
@@ -59,6 +64,14 @@ public sealed partial class MainWindow
         lastArchiveFormat = preferences.ArchiveFormat;
         autoRefresh = preferences.AutoRefresh;
         AutoRefreshMenu.IsChecked = autoRefresh;
+        bool useLegacySettings = windowPreferencesPath == DefaultWindowPreferencesPath;
+        scalePercent = preferences.ScalePercent is int percent && InterfaceScale.Percentages.Contains(percent)
+            ? percent : useLegacySettings ? InterfaceScale.Load() : 100;
+        extractionMemoryLimit = preferences.ExtractionMemoryLimit is ulong limit && limit > 0
+            ? limit : useLegacySettings ? MemoryPreference.Load() : ulong.MaxValue;
+        realFileIcons = preferences.RealFileIcons;
+        gridLines = preferences.GridLines;
+        RestoreFavorites(preferences.Favorites);
     }
 
     private void RestoreWindowBounds(double scale)
@@ -139,25 +152,34 @@ public sealed partial class MainWindow
             pane.TimePrecision, pane.TimeUtc);
         return new(WindowHost.RequestedTheme.ToString(), split, splitRatio, Capture(panels[0]), Capture(panels[1]),
             [.. recentPaths], [.. transferDestinations], [.. extractDestinations], windowBounds, autoRefresh,
-            compressionPresets.Count == 0 ? null : compressionPresets, lastArchiveFormat);
+            compressionPresets.Count == 0 ? null : compressionPresets, lastArchiveFormat,
+            [.. favorites], scalePercent, extractionMemoryLimit, realFileIcons, gridLines);
     }
 
     private void SaveWindowPreferences()
     {
-        if (!windowReady || windowPreferencesPath == null) return;
-        string json = JsonSerializer.Serialize(CaptureWindowPreferences(twoPanels));
-        if (json == initialWindowPreferences) return;
+        if (windowReady) StoreWindowPreferences(CaptureWindowPreferences(twoPanels));
+    }
+
+    private bool StoreWindowPreferences(WindowPreferences preferences)
+    {
+        if (windowPreferencesPath == null) return true;
+        string json = JsonSerializer.Serialize(preferences);
+        if (json == initialWindowPreferences) return true;
         string temporary = windowPreferencesPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(windowPreferencesPath)!);
             File.WriteAllText(temporary, json);
             File.Move(temporary, windowPreferencesPath, overwrite: true);
+            initialWindowPreferences = json;
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             try { File.Delete(temporary); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            return false;
         }
     }
 

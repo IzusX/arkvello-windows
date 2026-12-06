@@ -10,9 +10,4 @@ public static class MemoryPreference
         try { return JsonSerializer.Deserialize<ulong>(File.ReadAllText(Path)) is > 0 and var bytes ? bytes : ulong.MaxValue; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return ulong.MaxValue; }
     }
-    public static void Save(ulong bytes)
-    {
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        File.WriteAllText(Path, JsonSerializer.Serialize(bytes));
-    }
 }

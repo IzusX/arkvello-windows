@@ -14,10 +14,12 @@ The filesystem checksum command uses the 7-Zip hash service. All ten algorithms 
 
 Both benchmark modes use the upstream core and passed on Windows 11. The WinUI checks verified stopping and restarting, normal and total output, and resizing. The Release portable build compiled without warnings.
 
+Favorites saves ten disk or archive locations, including nested archive folders. Settings applies theme, scaling, file icons, grid lines, auto-refresh and extraction memory. On Windows 11, 162 client checks passed, including profile restoration, invalid input and cancelled changes. A desktop check confirmed Alt+Shift+7 and Alt+7 in an isolated profile.
+
 # Rejected approaches
 
 The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
 
 # Next step
 
-Continue stage 6 with favorites and settings.
+Continue stage 6 with work-folder policy and external-application settings.
