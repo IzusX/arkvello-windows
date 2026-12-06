@@ -209,6 +209,15 @@ public sealed partial class MainWindow
         await OpenArchive(zip, false);
         list.SelectedItem = entries.Single(e => e.Name == Path.GetFileName(input));
         UpdateStatus();
+        var properties = ShowProperties();
+        var details = await WaitForDialog("Свойства");
+        var propertyRows = FindControls<TextBlock>(details).ToArray();
+        record("Archive properties display the selected Unicode member and native ZIP metadata",
+            PropertiesMenu.IsEnabled && propertyRows.Any(row => row.Text.Contains(Path.GetFileName(input), StringComparison.Ordinal) && row.IsTextSelectionEnabled) &&
+            propertyRows.Any(row => row.Text.StartsWith("CRC · ", StringComparison.Ordinal)) &&
+            propertyRows.Any(row => row.Text == "Тип · zip"));
+        InvokeDialogButton(details, "Закрыть");
+        await properties;
         Invoke(CopyToButton);
         var copy = await WaitForDialog("Копировать из архива");
         string copied = Path.Combine(folder, "copied-member");
@@ -223,6 +232,12 @@ public sealed partial class MainWindow
         await WaitUntilReady();
         record("Delete toolbar command rewrites and reopens an empty archive with recovery backup",
             archiveSession?.RootPath == zip && entries.Count == 0 && Directory.GetFiles(folder, ".arkvello-*.backup").Length == 1);
+        properties = ShowProperties();
+        details = await WaitForDialog("Свойства");
+        record("An empty archive can display its properties with no selected row",
+            FindControls<TextBlock>(details).Any(row => row.Text == "Файлов · 0"));
+        InvokeDialogButton(details, "Закрыть");
+        await properties;
     }
 
     private async Task VerifyShellDrop(string fixture, string destination, Action<string, bool> record)

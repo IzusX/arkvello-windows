@@ -1,0 +1,19 @@
+# Goal and environment
+
+Start stage 6 of Arkvello for Windows in `C:\Arkvello`. The app uses C# and WinUI 3 with the pinned 7-Zip C++ services.
+
+# Done and verified
+
+Main filesystem and archive workflows are in the development build. Stage 5 passed 329 local checks on Windows 11. The latest portable build survived the local artifact cleanup and its manifest was verified.
+
+The first stage 6 change adds Windows Shell properties and a WinUI archive properties dialog. The current portable x64 build compiled without warnings. Windows 11 passed 161 bridge, 47 filesystem, 93 client command and 34 navigation checks, including real ZIP member and empty-archive properties.
+
+The desktop check confirmed Alt+Enter on one and two files on disk and on one and two members inside a 7z archive. The selected member's CRC, compression method and sizes matched the pinned 7-Zip CLI. The test window was closed without changing file properties.
+
+# Rejected approaches
+
+The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
+
+# Next step
+
+Continue stage 6 with CRC and hash calculation for filesystem selections.

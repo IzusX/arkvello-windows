@@ -173,6 +173,11 @@ warning, failure and cancellation outcomes are distinguished accurately.
 
 ## 6. Remaining functionality and interface consistency
 
+Status: in progress. Properties for filesystem selections use the Windows
+Shell sheet. Archive properties use WinUI and metadata supplied by 7-Zip.
+On Windows 11, desktop checks covered one and two filesystem files and archive
+members. The selected member's CRC, method and sizes matched the pinned CLI.
+
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.
 - Preserve all options and utilities identified in stage 1. The inventory, not

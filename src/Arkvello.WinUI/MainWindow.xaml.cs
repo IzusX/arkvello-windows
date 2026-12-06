@@ -345,11 +345,19 @@ public sealed partial class MainWindow : Window
         // ListViewItem consumes Enter in its native KeyDown handling. Handle
         // navigation in the preview phase so one Enter opens the focused item.
         FileEntry? pendingOpen = null;
+        bool pendingProperties = false;
         list.PreviewKeyDown += async (_, e) =>
         {
             if (this.list != list || busy || configuring || renameBox != null) return;
             if (e.Key == VirtualKey.Enter)
             {
+                if (KeyDown(VirtualKey.Menu) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift))
+                {
+                    e.Handled = true;
+                    pendingOpen = null;
+                    pendingProperties = true;
+                    return;
+                }
                 FileEntry? focused = null;
                 // A focused container need not be selected or have the item as
                 // its DataContext. Resolve the routed source through its owner.
@@ -361,7 +369,15 @@ public sealed partial class MainWindow : Window
         };
         list.PreviewKeyUp += async (_, e) =>
         {
-            if (e.Key != VirtualKey.Enter || pendingOpen == null) return;
+            if (e.Key != VirtualKey.Enter) return;
+            if (pendingProperties)
+            {
+                pendingProperties = false;
+                e.Handled = true;
+                if (ReferenceEquals(this.list, list)) await ShowProperties();
+                return;
+            }
+            if (pendingOpen == null) return;
             e.Handled = true;
             var item = pendingOpen; pendingOpen = null;
             // Finish the key gesture before replacing its focused control or
@@ -886,7 +902,7 @@ public sealed partial class MainWindow : Window
 
     private PromptReply HandleEvent(ArchiveEvent e)
     {
-        if (e.Kind is ArchiveEventKind.Item or ArchiveEventKind.Issue or ArchiveEventKind.Column or ArchiveEventKind.Property) return new();
+        if (e.Kind is ArchiveEventKind.Item or ArchiveEventKind.Issue or ArchiveEventKind.Column or ArchiveEventKind.Property or ArchiveEventKind.Detail) return new();
         if (e.Kind is ArchiveEventKind.Password or ArchiveEventKind.Overwrite or ArchiveEventKind.Memory)
         {
             var completion = new TaskCompletionSource<PromptReply>(TaskCreationOptions.RunContinuationsAsynchronously);

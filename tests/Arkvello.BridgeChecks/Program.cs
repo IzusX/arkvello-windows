@@ -366,6 +366,16 @@ try
     {
         var property = arc.ReadProperty(22, propertyJob);
         Check("dynamic method column uses native indices", property.Result.Succeeded && property.Values[item.Index].Text.Contains("Copy", StringComparison.OrdinalIgnoreCase));
+        var metadata = arc.ReadDetails(propertyJob);
+        Check("archive properties use the detected 7-Zip format", metadata.Result.Succeeded &&
+            metadata.Values.Any(e => e.Column.Id == 20 && e.Value == "7z") && metadata.Values.Any(e => e.Column.Id == 44));
+        var member = arc.ReadDetails(propertyJob, item.Index);
+        Check("member properties include the Unicode path and CRC", member.Result.Succeeded &&
+            member.Values.Any(e => e.Column.Id == 3 && e.Value == item.Path) &&
+            member.Values.Any(e => e.Column.Id == 19 && e.Value.Length == 8) &&
+            member.Values.All(e => e.Column.Id != 44));
+        var invalid = arc.ReadDetails(propertyJob, uint.MaxValue);
+        Check("out-of-range member properties return no values", !invalid.Result.Succeeded && invalid.Values.Count == 0);
     }
     using (var propertyJob = new ArchiveJob(_ => new()))
     {
@@ -377,6 +387,8 @@ try
         propertyJob.Cancel();
         var property = arc.ReadProperty(22, propertyJob);
         Check("dynamic property loading cancels without partial presentation", property.Result.Cancelled && property.Values.Count == 0);
+        var details = arc.ReadDetails(propertyJob, item.Index);
+        Check("property dialog data honors cancellation", details.Result.Cancelled && details.Values.Count == 0);
     }
     string dest = Path.Combine(root, "output");
     using (var job = new ArchiveJob(_ => new())) Check("extract explicit index", arc.Extract([item.Index], dest, job).Succeeded);

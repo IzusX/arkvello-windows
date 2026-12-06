@@ -63,6 +63,13 @@ public sealed class ShellFileDrag : IDisposable
         return id;
     }
 
+    internal static void ShowProperties(string directory, IReadOnlyList<string> paths)
+    {
+        var data = CreateData(directory, paths);
+        try { Marshal.ThrowExceptionForHR(SHMultiFileProperties(data, 0)); }
+        finally { Marshal.ReleaseComObject(data); }
+    }
+
     public void Start(IDataObject data)
     {
         int button = GetSystemMetrics(23) != 0 ? 2 : 1; // SM_SWAPBUTTON, VK_RBUTTON, VK_LBUTTON
@@ -230,6 +237,7 @@ public sealed class ShellFileDrag : IDisposable
     [DllImport("ole32.dll")] private static extern int RegisterDragDrop(nint hwnd, nint target);
     [DllImport("ole32.dll")] private static extern int RevokeDragDrop(nint hwnd);
     [DllImport("shell32.dll")] private static extern int SHDoDragDrop(nint hwnd, IDataObject data, nint source, uint allowed, out uint effect);
+    [DllImport("shell32.dll")] private static extern int SHMultiFileProperties(IDataObject data, uint flags);
     [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int SHParseDisplayName(string path, nint context, out nint item, uint flags, out uint attributes);
     [DllImport("shell32.dll")] private static extern nint ILFindLastID(nint item);

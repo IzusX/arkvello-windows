@@ -8,6 +8,7 @@
 #include <mutex>
 #include <vector>
 #include "bridge.h"
+#include "../../CPP/Common/IntToString.h"
 #include "../../CPP/Common/MyInitGuid.h"
 #include "../../CPP/Windows/FileDir.h"
 #include "../../CPP/Windows/FileName.h"
@@ -557,7 +558,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 5; }
+uint32_t av_abi() { return 6; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -896,6 +897,90 @@ int32_t av_property(void *sessionValue, void *jobValue, uint32_t property) {
     }
     return S_OK;
   } catch (...) { return E_FAIL; }
+}
+
+int32_t av_details(void *sessionValue, void *jobValue, int64_t index) {
+  if (!sessionValue || !jobValue || index < -1) return E_INVALIDARG;
+  try {
+    auto &session = *static_cast<Session *>(sessionValue);
+    auto &job = *static_cast<Job *>(jobValue);
+    RINOK(job.check())
+    auto emit = [&](UInt32 level, PROPID id, const wchar_t *name, const wchar_t *text, UInt32 type) {
+      AvEvent e{}; e.kind = 13; e.index = level; e.code = id; e.flags = type; e.path1 = text; e.path2 = name;
+      return job.emit(e);
+    };
+    auto emitValue = [&](UInt32 level, PROPID id, const wchar_t *name, const PROPVARIANT &value) -> HRESULT {
+      if (value.vt == VT_EMPTY) return S_OK;
+      UString text;
+      ConvertPropertyToString2(text, value, id, 9);
+      return emit(level, id, name, text, value.vt);
+    };
+
+    if (index == -1) {
+      IFolderArcProps *source = session.agent;
+      UInt32 levels;
+      RINOK(source->GetArcNumLevels(&levels))
+      const PROPID extra[] = { kpidPath, kpidType, kpidErrorType, kpidError, kpidErrorFlags,
+        kpidWarning, kpidWarningFlags, kpidOffset, kpidPhySize, kpidTailSize };
+      for (UInt32 remaining = levels; remaining > 0; --remaining) {
+        const UInt32 level = remaining - 1;
+        auto read = [&](PROPID id, const wchar_t *name) -> HRESULT {
+          RINOK(job.check())
+          NWindows::NCOM::CPropVariant value;
+          if (source->GetArcProp(level, id, &value) != S_OK) return S_OK;
+          return emitValue(level, id, name, value);
+        };
+        for (PROPID id : extra) { RINOK(read(id, nullptr)) }
+        UInt32 count;
+        RINOK(source->GetArcNumProps(level, &count))
+        for (UInt32 i = 0; i < count; ++i) {
+          CMyComBSTR name; PROPID id; VARTYPE type;
+          RINOK(source->GetArcPropInfo(level, i, &name, &id, &type))
+          if (std::find(std::begin(extra), std::end(extra), id) == std::end(extra)) { RINOK(read(id, name)) }
+        }
+      }
+      return S_OK;
+    }
+
+    auto *arc = session.link.GetArchive();
+    UInt32 count;
+    RINOK(arc->GetNumberOfItems(&count))
+    if ((UInt64)index >= count) return E_INVALIDARG;
+    const UInt32 item = (UInt32)index;
+    RINOK(arc->GetNumberOfProperties(&count))
+    for (UInt32 i = 0; i < count; ++i) {
+      RINOK(job.check())
+      CMyComBSTR name; PROPID id; VARTYPE type;
+      RINOK(arc->GetPropertyInfo(i, &name, &id, &type))
+      NWindows::NCOM::CPropVariant value;
+      RINOK(arc->GetProperty(item, id, &value))
+      RINOK(emitValue(0, id, name, value))
+    }
+    if (auto *raw = session.link.GetArchiveGetRawProps()) {
+      RINOK(raw->GetNumRawProps(&count))
+      for (UInt32 i = 0; i < count; ++i) {
+        RINOK(job.check())
+        CMyComBSTR name; PROPID id;
+        RINOK(raw->GetRawPropInfo(i, &name, &id))
+        const void *data; UInt32 size, type;
+        if (raw->GetRawProp(item, id, &data, &size, &type) != S_OK || !data || !size) continue;
+        AString formatted;
+        if (id == kpidNtSecure) ConvertNtSecureToString((const Byte *)data, size, formatted);
+        else if (size <= 256) {
+          char hex[513];
+          if (size <= 8 && (id == kpidCRC || id == kpidChecksum)) ConvertDataToHex_Upper(hex, (const Byte *)data, size);
+          else ConvertDataToHex_Lower(hex, (const Byte *)data, size);
+          formatted = hex;
+        } else {
+          formatted = "data:";
+          formatted.Add_UInt32(size);
+        }
+        const UString text(formatted.Ptr());
+        RINOK(emit(0, id, name, text, VT_BLOB))
+      }
+    }
+    return S_OK;
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
 }
 
 int32_t av_extract(void *sessionValue, void *jobValue, const uint32_t *indices,

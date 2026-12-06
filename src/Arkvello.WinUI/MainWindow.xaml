@@ -87,6 +87,7 @@
         <MenuFlyoutItem x:Name="CopyToMenu" Text="Копировать в…" KeyboardAcceleratorTextOverride="F5" Click="OnCopyTo"/>
         <MenuFlyoutItem x:Name="MoveToMenu" Text="Переместить в…" KeyboardAcceleratorTextOverride="F6" Click="OnMoveTo"/>
         <MenuFlyoutItem x:Name="DeleteMenu" Text="Удалить…" KeyboardAcceleratorTextOverride="Delete" Click="OnDelete"/>
+        <MenuFlyoutItem x:Name="PropertiesMenu" Text="Свойства…" KeyboardAcceleratorTextOverride="Alt+Enter" Click="OnProperties"/>
         <MenuFlyoutSeparator/><MenuFlyoutItem Text="Выход" Click="OnExit"/>
       </MenuBarItem>
       <MenuBarItem Title="Правка">

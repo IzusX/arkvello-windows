@@ -32,7 +32,8 @@ public sealed partial class MainWindow
         var test = new MenuFlyoutItem { Text = "Проверить архив" }; test.Click += OnTest;
         var add = new MenuFlyoutItem { Text = "Добавить в архив…" }; add.Click += OnAddToArchive;
         var refresh = new MenuFlyoutItem { Text = "Обновить", KeyboardAcceleratorTextOverride = "Ctrl+R" }; refresh.Click += OnRefresh;
-        var properties = new MenuFlyoutItem { Text = "Столбцы…" }; properties.Click += OnColumns;
+        var columnsMenu = new MenuFlyoutItem { Text = "Столбцы…" }; columnsMenu.Click += OnColumns;
+        var properties = new MenuFlyoutItem { Text = "Свойства…", KeyboardAcceleratorTextOverride = "Alt+Enter" }; properties.Click += OnProperties;
         var copy = new MenuFlyoutItem { Text = "Копировать", KeyboardAcceleratorTextOverride = "Ctrl+C" }; copy.Click += OnClipboardCopy;
         var cut = new MenuFlyoutItem { Text = "Вырезать", KeyboardAcceleratorTextOverride = "Ctrl+X" }; cut.Click += OnClipboardCut;
         var paste = new MenuFlyoutItem { Text = "Вставить", KeyboardAcceleratorTextOverride = "Ctrl+V" }; paste.Click += OnPaste;
@@ -41,7 +42,7 @@ public sealed partial class MainWindow
         var folder = new MenuFlyoutItem { Text = "Создать папку…", KeyboardAcceleratorTextOverride = "F7" }; folder.Click += OnNewFolder;
         menu.Items.Add(open); menu.Items.Add(edit); menu.Items.Add(add); menu.Items.Add(extract); menu.Items.Add(test); menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(copy); menu.Items.Add(cut); menu.Items.Add(paste); menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(folder);
-        menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(refresh); menu.Items.Add(properties);
+        menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(refresh); menu.Items.Add(columnsMenu); menu.Items.Add(properties);
         menu.Opening += (_, _) =>
         {
             if (!ActivatePanel(pane)) return;
@@ -50,7 +51,7 @@ public sealed partial class MainWindow
             edit.IsEnabled = ready && archiveSession != null && item is { IsDirectory: false, ArchiveIndex: not null };
             extract.IsEnabled = test.IsEnabled = CanExtractOrTest;
             add.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
-            refresh.IsEnabled = ready; properties.IsEnabled = ready;
+            refresh.IsEnabled = columnsMenu.IsEnabled = ready; properties.IsEnabled = CanShowProperties;
             copy.IsEnabled = cut.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
             delete.IsEnabled = copy.IsEnabled || CanDeleteArchiveItems;
             rename.IsEnabled = FilesystemReady && item != null; paste.IsEnabled = folder.IsEnabled = FilesystemReady;
