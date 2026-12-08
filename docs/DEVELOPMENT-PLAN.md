@@ -180,7 +180,9 @@ members. The selected member's CRC, method and sizes matched the pinned CLI.
 The CRC/hash command uses all ten upstream algorithms on disk and in archives.
 The archive route streams decoded bytes without writing extracted files. It
 matches the source tree's data and name digests. ZIP and 7z password retry
-passed. Creating and verifying checksum files are still open.
+passed. The file manager writes SHA-256 manifests readable by the original
+7-Zip and verifies checksum files against files beside the manifest. Checks
+cover Unicode paths, nested files, mismatches and missing inputs.
 Both benchmark modes run the pinned 7-Zip core. The WinUI dialog shows the
 memory estimate, LZMA measurements and the full upstream log. Windows 11
 checks exercised both modes, stopping and restarting, and a resized dialog.
@@ -202,9 +204,14 @@ streams and supports creation, rename, export and deletion with confirmation.
 Windows 11 verified all five link types, named streams on files and folders,
 and in-place rename while retaining the base file's bytes. Retargeting existing
 links and the remaining stream actions are open.
-Temporary file management, archive clipboard and drag export, remaining
-upstream settings and the localization, accessibility and display review are
-open. See the stage 1 inventory for the full capability list.
+The temporary-copy browser lists preview and editor recovery copies recorded
+by Arkvello, including copies in custom work folders. It opens their folders
+and confirms deletion of an individual copy. Active handoffs, open files and
+directories with extra contents are protected. Pre-existing, untracked work
+folders and separate original-archive backups are outside this catalog.
+Archive clipboard and drag export, remaining upstream settings and the
+localization, accessibility and display review are open. See the stage 1
+inventory for the full capability list.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

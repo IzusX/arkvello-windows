@@ -23,7 +23,13 @@
 using namespace NWindows;
 
 #ifdef Z7_EXTERNAL_CODECS
+#ifdef ARKVELLO_NATIVE
+extern thread_local const CExternalCodecs *g_ArkvelloHashCodecs;
+static const CExternalCodecs *GetHashHandlerCodecs() { return g_ArkvelloHashCodecs; }
+#else
 extern const CExternalCodecs *g_ExternalCodecs_Ptr;
+static const CExternalCodecs *GetHashHandlerCodecs() { return g_ExternalCodecs_Ptr; }
+#endif
 #endif
 
 class CHashMidBuf
@@ -1530,7 +1536,7 @@ static void AddDefaultMethod(UStringVector &methods,
     return;
 
 #ifdef Z7_EXTERNAL_CODECS
-  const CExternalCodecs *_externalCodecs = g_ExternalCodecs_Ptr;
+  const CExternalCodecs *_externalCodecs = GetHashHandlerCodecs();
 #endif
   CMethodId id;
   if (FindHashMethod(EXTERNAL_CODECS_LOC_VARS
@@ -1556,7 +1562,7 @@ Z7_COM7F_IMF(CHandler::Extract(const UInt32 *indices, UInt32 numItems,
     return S_OK;
 
   #ifdef Z7_EXTERNAL_CODECS
-  const CExternalCodecs *_externalCodecs = g_ExternalCodecs_Ptr;
+  const CExternalCodecs *_externalCodecs = GetHashHandlerCodecs();
   #endif
   
   CHashBundle hb_Glob;
@@ -1894,7 +1900,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
   }
 
   #ifdef Z7_EXTERNAL_CODECS
-  const CExternalCodecs *_externalCodecs = g_ExternalCodecs_Ptr;
+  const CExternalCodecs *_externalCodecs = GetHashHandlerCodecs();
   #endif
 
   CHashBundle hb;

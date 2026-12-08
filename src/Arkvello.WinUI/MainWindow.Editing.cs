@@ -39,6 +39,13 @@ public sealed partial class MainWindow
         var properties = new MenuFlyoutItem { Text = "Свойства…", KeyboardAcceleratorTextOverride = "Alt+Enter" }; properties.Click += OnProperties;
         var hashes = new MenuFlyoutSubItem { Text = HashesMenu.Text };
         PopulateHashMenu(hashes);
+        var createChecksum = new MenuFlyoutItem { Text = CreateChecksumFileMenu.Text };
+        createChecksum.Click += OnCreateChecksumFile;
+        var verifyChecksum = new MenuFlyoutItem { Text = VerifyChecksumFileMenu.Text };
+        verifyChecksum.Click += OnVerifyChecksumFile;
+        hashes.Items.Add(new MenuFlyoutSeparator());
+        hashes.Items.Add(createChecksum);
+        hashes.Items.Add(verifyChecksum);
         var copy = new MenuFlyoutItem { Text = "Копировать", KeyboardAcceleratorTextOverride = "Ctrl+C" }; copy.Click += OnClipboardCopy;
         var cut = new MenuFlyoutItem { Text = "Вырезать", KeyboardAcceleratorTextOverride = "Ctrl+X" }; cut.Click += OnClipboardCut;
         var paste = new MenuFlyoutItem { Text = "Вставить", KeyboardAcceleratorTextOverride = "Ctrl+V" }; paste.Click += OnPaste;
@@ -61,6 +68,8 @@ public sealed partial class MainWindow
             refresh.IsEnabled = columnsMenu.IsEnabled = ready; properties.IsEnabled = CanShowProperties;
             copy.IsEnabled = cut.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
             hashes.IsEnabled = CanCalculateHashes;
+            createChecksum.IsEnabled = CreateChecksumFileMenu.IsEnabled;
+            verifyChecksum.IsEnabled = VerifyChecksumFileMenu.IsEnabled;
             delete.IsEnabled = copy.IsEnabled || CanDeleteArchiveItems;
             rename.IsEnabled = FilesystemReady && item != null; paste.IsEnabled = folder.IsEnabled = FilesystemReady;
         };
@@ -129,9 +138,11 @@ public sealed partial class MainWindow
             edit = opened.Value;
             return opened.Result;
         }, showSuccess: false);
-        if (closing || edit == null || exported?.Succeeded != true) return;
+        if (edit == null || exported?.Succeeded != true) return;
         try
         {
+            using var tracking = CopyCatalog?.Track(edit.WorkingFile, item.Name, session.RootPath, recovery: true);
+            if (closing) return;
             LaunchExternal(editorCommand, edit.WorkingFile.Path);
             var text = new TextBlock { Text = "Сохраните файл в редакторе и закройте его, затем нажмите «Сохранить в архив».\n\n" + edit.ItemName + "\n\nРабочая копия и журнал восстановления:\n" + edit.RecoveryPath, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
             configuring = true;
@@ -195,6 +206,6 @@ public sealed partial class MainWindow
             finally { staged?.Dispose(); }
         }
         catch (Exception error) { ShowError(error.Message + "\nРабочая копия сохранена: " + edit.RecoveryPath); }
-        finally { configuring = false; }
+        finally { configuring = false; if (closing) Close(); }
     }
 }

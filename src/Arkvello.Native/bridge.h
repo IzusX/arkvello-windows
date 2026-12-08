@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <wchar.h>
-// ABI 10. All strings are UTF-16, borrowed only until the callback returns.
+// ABI 11. All strings are UTF-16, borrowed only until the callback returns.
 // Functions run synchronously on the caller's worker. A session is single-owner,
 // non-reentrant; cancel/pause are the only concurrent calls. Never close in use.
 struct AvEvent {
@@ -25,6 +25,7 @@ AV_API void av_job_pause(void *job, int pause);
 AV_API void av_job_memory_limit(void *job, uint64_t bytes);
 AV_API void av_job_close(void *job);
 AV_API int32_t av_open(const wchar_t *path, void *job, void **session);
+AV_API int32_t av_open_checksum(const wchar_t *path, void *job, void **session);
 // Bounded virtual input proof: copy at most 64 MiB into session-owned memory.
 // Read/extract only; Agent update-back requires the file-backed session route.
 AV_API int32_t av_open_memory(const uint8_t *data, uint64_t size, const wchar_t *name, void *job, void **session);

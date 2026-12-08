@@ -41,6 +41,8 @@ public sealed partial class MainWindow
         AlternateStreamsMenu.IsEnabled = FileLinkMenu.IsEnabled;
         PropertiesMenu.IsEnabled = CanShowProperties;
         HashesMenu.IsEnabled = CanCalculateHashes;
+        CreateChecksumFileMenu.IsEnabled = selected;
+        VerifyChecksumFileMenu.IsEnabled = FileForVolumes() != null;
         NewFolderMenu.IsEnabled = NewFileMenu.IsEnabled = PasteMenu.IsEnabled = FilesystemReady;
     }
     private async void OnCopyTo(object sender, RoutedEventArgs e) => await TransferDialog(false);

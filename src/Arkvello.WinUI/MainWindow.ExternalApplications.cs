@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         }
 
         ArchiveTemporaryFile? output = null;
+        IDisposable? tracking = null;
         bool preserve = false;
         try
         {
@@ -44,6 +45,7 @@ public sealed partial class MainWindow
                 return session.Archive.ExportItem(item.ArchiveIndex!.Value, output.Path, job);
             }, showSuccess: false, delayProgress: true);
             if (closing || result?.Succeeded != true || output == null) return;
+            tracking = CopyCatalog?.Track(output, item.Name, session.RootPath, recovery: false);
             LaunchExternal(viewerCommand, output.Path);
             preserve = true;
             var body = new TextBlock
@@ -65,6 +67,7 @@ public sealed partial class MainWindow
         finally
         {
             if (!preserve) output?.Dispose();
+            tracking?.Dispose();
             if (closing) Close();
             else FocusFileList();
         }

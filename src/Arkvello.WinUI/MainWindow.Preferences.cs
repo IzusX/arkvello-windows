@@ -24,6 +24,8 @@ public sealed partial class MainWindow
     private static readonly string DefaultWindowPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arkvello", "window.json");
     private readonly string? windowPreferencesPath = GetWindowPreferencesPath();
+    private TemporaryCopies? CopyCatalog => windowPreferencesPath == null ? null :
+        new(Path.Combine(Path.GetDirectoryName(windowPreferencesPath)!, "temporary-copies"));
     private readonly WindowPreferences windowPreferences;
     private string initialWindowPreferences = "";
     private WindowBounds? windowBounds;

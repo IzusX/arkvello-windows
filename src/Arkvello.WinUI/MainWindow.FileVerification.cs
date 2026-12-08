@@ -315,6 +315,23 @@ public sealed partial class MainWindow
         await Navigate(folder, false);
         list.SelectedItem = entries.Single(e => e.FullPath == input);
         UpdateStatus();
+        var createChecksum = CreateChecksumFile();
+        var createChecksumDialog = await WaitForDialog("Создать файл SHA-256");
+        string checksumPath = input + ".sha256";
+        InvokeDialogButton(createChecksumDialog, "Создать");
+        InvokeDialogButton(await WaitForDialog("Операция завершена"), "Закрыть");
+        await createChecksum;
+        record("checksum file command publishes SHA256 for the selected Unicode file and selects the output",
+            File.ReadAllText(checksumPath).Contains(expectedHash, StringComparison.OrdinalIgnoreCase) &&
+            list.SelectedItem is Models.FileEntry checksumFile && checksumFile.FullPath == checksumPath);
+        var verifyChecksum = VerifyChecksumFile();
+        var verification = await WaitForDialog("Операция завершена");
+        record("verification through the checksum command reports success",
+            FindControls<TextBox>(verification).Single().Text.Contains("Ошибок не обнаружено", StringComparison.Ordinal));
+        InvokeDialogButton(verification, "Закрыть");
+        await verifyChecksum;
+        list.SelectedItem = entries.Single(e => e.FullPath == input);
+        UpdateStatus();
         var linkCommand = ShowFileLink();
         var linkDialog = await WaitForDialog("Создать ссылку");
         string linkPath = Path.Combine(folder, "жёсткая ссылка.txt");
@@ -393,6 +410,28 @@ public sealed partial class MainWindow
         await viewing;
         record("closing the archive viewer prompt removes the owned copy",
             !Directory.EnumerateFileSystemEntries(work).Any());
+        var catalog = new TemporaryCopies(Path.Combine(folder, "temporary-catalog"));
+        var retained = new ArchiveTemporaryFile("сохранённая копия.txt", work);
+        File.WriteAllText(retained.Path, "saved edits");
+        using (catalog.Track(retained, "сохранённая копия.txt", zip, recovery: true)) { }
+        var temporaryCopies = ShowTemporaryCopies(catalog);
+        var temporaryDialog = await WaitForDialog("Временные копии");
+        record("temporary copies dialog shows the saved copy with its source archive",
+            FindControls<ListView>(temporaryDialog).Single().Items.Count == 1 &&
+            FindControls<TextBlock>(temporaryDialog).Any(text => text.Text.Contains(zip, StringComparison.Ordinal)));
+        InvokeDialogButton(temporaryDialog, "Удалить…");
+        var confirmDelete = await WaitForDialog("Удалить временную копию?");
+        InvokeDialogButton(confirmDelete, "Отмена");
+        temporaryDialog = await WaitForDialog("Временные копии");
+        record("cancelling temporary copy deletion preserves the file", File.ReadAllText(retained.Path) == "saved edits");
+        InvokeDialogButton(temporaryDialog, "Удалить…");
+        InvokeDialogButton(await WaitForDialog("Удалить временную копию?"), "Удалить");
+        temporaryDialog = await WaitForDialog("Временные копии");
+        record("confirming temporary copy deletion removes the owned directory and refreshes the list",
+            !Directory.Exists(retained.DirectoryPath) &&
+            FindControls<TextBlock>(temporaryDialog).Any(text => text.Text == "Сохранённых временных копий нет."));
+        InvokeDialogButton(temporaryDialog, "Закрыть");
+        await temporaryCopies;
         archiveWorkFolder = new();
         viewerCommand = "";
         var properties = ShowProperties();

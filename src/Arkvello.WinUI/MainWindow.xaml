@@ -97,6 +97,8 @@
         <MenuFlyoutItem x:Name="DeleteMenu" Text="Удалить…" KeyboardAcceleratorTextOverride="Delete" Click="OnDelete"/>
         <MenuFlyoutItem x:Name="PropertiesMenu" Text="Свойства…" KeyboardAcceleratorTextOverride="Alt+Enter" Click="OnProperties"/>
         <MenuFlyoutSubItem x:Name="HashesMenu" Text="CRC и хеши"/>
+        <MenuFlyoutItem x:Name="CreateChecksumFileMenu" Text="Создать файл SHA-256…" Click="OnCreateChecksumFile"/>
+        <MenuFlyoutItem x:Name="VerifyChecksumFileMenu" Text="Проверить файл контрольных сумм" Click="OnVerifyChecksumFile"/>
         <MenuFlyoutSeparator/><MenuFlyoutItem Text="Выход" Click="OnExit"/>
       </MenuBarItem>
       <MenuBarItem Title="Правка">
@@ -150,6 +152,7 @@
       </MenuBarItem>
       <MenuBarItem Title="Сервис">
         <MenuFlyoutItem Text="Настройки…" Click="OnSettings"/>
+        <MenuFlyoutItem Text="Временные копии…" Click="OnTemporaryCopies"/>
         <MenuFlyoutSeparator/>
         <MenuFlyoutItem Text="Тест производительности…" Click="OnBenchmark"/>
         <MenuFlyoutItem Text="Тест производительности всех методов…" Tag="Total" Click="OnBenchmark"/>

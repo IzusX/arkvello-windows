@@ -184,9 +184,12 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 {
     private NativeArchive(IntPtr value) : base(true) => SetHandle(value);
     public static (NativeArchive? Archive, ArchiveResult Result) Open(string path, ArchiveJob job)
+        => Open(path, job, checksum: false);
+
+    internal static (NativeArchive? Archive, ArchiveResult Result) Open(string path, ArchiveJob job, bool checksum)
     {
         if (NativeApi.av_abi() != NativeApi.Abi) throw new InvalidOperationException("Unsupported Arkvello native ABI.");
-        int result = NativeApi.av_open(path, job, out var value);
+        int result = checksum ? NativeApi.av_open_checksum(path, job, out var value) : NativeApi.av_open(path, job, out value);
         return (result == 0 ? new NativeArchive(value) : null, new(result, job.Issues));
     }
     public static (NativeArchive? Archive, ArchiveResult Result) OpenMemory(byte[] data, string name, ArchiveJob job)
@@ -266,7 +269,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 10;
+    internal const uint Abi = 11;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -298,6 +301,8 @@ internal static class NativeApi
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void av_job_memory_limit(ArchiveJob job, ulong bytes);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_open(string path, ArchiveJob job, out IntPtr session);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_open_checksum(string path, ArchiveJob job, out IntPtr session);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_open_memory(byte[] data, ulong size, string name, ArchiveJob job, out IntPtr session);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void av_close(IntPtr session);

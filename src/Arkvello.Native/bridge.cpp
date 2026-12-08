@@ -29,6 +29,7 @@
 #include "../../CPP/7zip/Compress/CopyCoder.h"
 
 HINSTANCE g_hInstance = nullptr;
+thread_local const CExternalCodecs *g_ArkvelloHashCodecs;
 #ifdef Z7_LARGE_PAGES
 // Bench uses this flag in its report. The service uses normal pages.
 bool g_LargePagesMode = false;
@@ -64,6 +65,20 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 }
 
 namespace {
+class ChecksumCodecs {
+  CExternalCodecs external;
+  const CExternalCodecs *previous = g_ArkvelloHashCodecs;
+public:
+  HRESULT Set(CCodecs *codecs) {
+    external.GetCodecs = codecs;
+    external.GetHashers = codecs;
+    RINOK(external.Load())
+    g_ArkvelloHashCodecs = &external;
+    return S_OK;
+  }
+  ~ChecksumCodecs() { g_ArkvelloHashCodecs = previous; }
+};
+
 struct Job {
   AvCallback callback;
   void *context;
@@ -569,7 +584,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 10; }
+uint32_t av_abi() { return 11; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -591,7 +606,8 @@ void av_job_close(void *value) { delete static_cast<Job *>(value); }
 void av_job_memory_limit(void *value, uint64_t bytes) { static_cast<Job *>(value)->memoryLimit = bytes; }
 void av_close(void *value) { delete static_cast<Session *>(value); }
 
-static int32_t OpenService(const wchar_t *path, void *value, void **result, const Byte *bytes = nullptr, size_t size = 0) {
+static int32_t OpenService(const wchar_t *path, void *value, void **result, const Byte *bytes = nullptr, size_t size = 0,
+    bool checksum = false) {
   if (!path || !value || !result) return E_INVALIDARG;
   *result = nullptr;
   try {
@@ -601,6 +617,12 @@ static int32_t OpenService(const wchar_t *path, void *value, void **result, cons
     RINOK(LoadAdjacentCodecs(*session->codecs))
     COpenOptions options;
     CObjectVector<COpenType> types;
+    if (checksum) {
+      Codecs_AddHashArcHandler(session->codecs);
+      COpenType type;
+      type.FormatIndex = session->codecs->FindFormatForArchiveType(L"Hash");
+      types.Add(type);
+    }
     CIntVector excluded;
     options.types = &types;
     options.excludedFormats = &excluded;
@@ -615,6 +637,7 @@ static int32_t OpenService(const wchar_t *path, void *value, void **result, cons
     options.props = nullptr;
     OpenCallback callback(*static_cast<Job *>(value));
     RINOK(session->link.Open_Strict(options, &callback))
+    if (checksum && !session->link.GetArc()->IsHashHandler(options)) return E_INVALIDARG;
     session->agent->_archiveFilePath = path;
     for (unsigned i = 0; i < session->link.Arcs.Size(); ++i) {
       const auto &info = session->link.Arcs[i].ErrorInfo;
@@ -631,6 +654,9 @@ static int32_t OpenService(const wchar_t *path, void *value, void **result, cons
 }
 
 int32_t av_open(const wchar_t *path, void *value, void **result) { return OpenService(path, value, result); }
+int32_t av_open_checksum(const wchar_t *path, void *value, void **result) {
+  return OpenService(path, value, result, nullptr, 0, true);
+}
 int32_t av_open_memory(const uint8_t *data, uint64_t size, const wchar_t *name, void *job, void **result) {
   if (!data || !size || size > (64u << 20)) { if (result) *result = nullptr; return E_INVALIDARG; }
   return OpenService(name, job, result, data, (size_t)size);
@@ -928,12 +954,20 @@ int32_t av_write_archive(void *value, const AvWriteOptions *request,
     RINOK(job.check())
     Session services;
     RINOK(LoadAdjacentCodecs(*services.codecs))
+    const bool checksum = _wcsicmp(request->format, L"Hash") == 0;
+    ChecksumCodecs checksumCodecs;
+    if (checksum) {
+      if (request->source || request->flags || request->action || request->numVolumes ||
+          request->pathMode || request->password || request->sfxModule) return E_INVALIDARG;
+      Codecs_AddHashArcHandler(services.codecs);
+      RINOK(checksumCodecs.Set(services.codecs))
+    }
     const int index = services.codecs->FindFormatForArchiveType(request->format);
     if (index < 0) return E_NOTIMPL;
     const auto &format = services.codecs->Formats[(unsigned)index];
-    if (!format.UpdateEnabled || format.Flags_HashHandler()) return E_NOTIMPL;
+    if (!format.UpdateEnabled) return E_NOTIMPL;
     if (request->sfxModule && !format.Is_7z()) return E_INVALIDARG;
-    if (format.Flags_KeepName()) {
+    if (format.Flags_KeepName() && !checksum) {
       if (count != 1 || !paths[0]) return E_INVALIDARG;
       NWindows::NFile::NFind::CFileInfo info;
       if (!info.Find_FollowLink(paths[0]) || info.IsDir()) return E_INVALIDARG;
@@ -1181,6 +1215,12 @@ int32_t av_extract(void *sessionValue, void *jobValue, const uint32_t *indices,
     auto &session = *static_cast<Session *>(sessionValue);
     auto &job = *static_cast<Job *>(jobValue);
     RINOK(job.check())
+    const auto *arc = session.link.GetArc();
+    const bool hashHandler = arc->FormatIndex >= 0 && session.codecs->Formats[(unsigned)arc->FormatIndex].Flags_HashHandler();
+    if (hashHandler && (!test || !destination || !*destination || pathMode != NExtract::NPathMode::kFullPaths))
+      return E_INVALIDARG;
+    ChecksumCodecs checksumCodecs;
+    if (hashHandler) { RINOK(checksumCodecs.Set(session.codecs)) }
     UInt32 itemCount = 0; RINOK(session.link.GetArchive()->GetNumberOfItems(&itemCount))
     CUIntVector selected;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1215,6 +1255,10 @@ int32_t av_extract(void *sessionValue, void *jobValue, const uint32_t *indices,
       SplitPathToParts(UString(relativePrefix), removeParts);
     ecs->Init(options, nullptr, session.link.GetArc(), ui, false, test != 0, dest,
       removeParts, false, (UInt64)(Int64)-1);
+    if (hashHandler) {
+      ecs->DirPathPrefix_for_HashFiles = destination;
+      NWindows::NFile::NName::NormalizeDirPathPrefix(ecs->DirPathPrefix_for_HashFiles);
+    }
     CArchiveExtractCallback_Closer closer(ecs);
     if (!test) { RINOK(ecs->PrepareHardLinks(&selected)) }
     HRESULT h = session.link.GetArchive()->Extract(selected.ConstData(), selected.Size(), test, callback);

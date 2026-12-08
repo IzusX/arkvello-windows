@@ -11,6 +11,66 @@ public sealed partial class MainWindow
     private bool CanCalculateHashes => SelectionReady && (FilesystemReady || archiveSession != null) &&
         (list.SelectedItems.Count > 0 || CurrentItem() != null);
 
+    private async void OnCreateChecksumFile(object sender, RoutedEventArgs e) => await CreateChecksumFile();
+    private async void OnVerifyChecksumFile(object sender, RoutedEventArgs e) => await VerifyChecksumFile();
+
+    private async Task CreateChecksumFile()
+    {
+        if (!FilesystemReady) return;
+        var files = OperatedFiles();
+        if (files.Length == 0) return;
+        string folder = directory;
+        var name = new TextBox
+        {
+            Header = "Имя файла в текущей папке",
+            Text = (files.Length == 1 ? files[0].Name : "checksums") + ".sha256"
+        };
+        var error = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Error };
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(name);
+        body.Children.Add(error);
+        var dialog = NewDialog("Создать файл SHA-256", body, "Создать", "Отмена");
+        string destination = "";
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            try
+            {
+                string leaf = FileSystemOperations.ValidateName(name.Text.Trim());
+                if (!leaf.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase)) leaf += ".sha256";
+                destination = Path.Combine(folder, leaf);
+                if (File.Exists(destination) || Directory.Exists(destination))
+                    throw new IOException("Файл с таким именем уже существует.");
+            }
+            catch (Exception failure) when (failure is ArgumentException or IOException)
+            {
+                error.Message = failure.Message;
+                error.IsOpen = true;
+                args.Cancel = true;
+            }
+        };
+        configuring = true;
+        UpdateStatus();
+        try { if (await dialog.ShowAsync() != ContentDialogResult.Primary || closing) return; }
+        finally
+        {
+            configuring = false;
+            UpdateStatus();
+            if (closing) Close();
+            else FocusFileList();
+        }
+        var result = await RunOperation("Создание файла SHA-256",
+            job => ChecksumFiles.Create(destination, files.Select(file => file.FullPath).ToArray(), job),
+            delayProgress: true, cancellationMessage: "Создание файла контрольных сумм отменено.");
+        if (!closing && result?.Succeeded == true) await ReloadFilesystem([destination]);
+    }
+
+    private async Task VerifyChecksumFile()
+    {
+        if (FileForVolumes() is not { } file) return;
+        await RunOperation("Проверка файла контрольных сумм", job => ChecksumFiles.Verify(file.FullPath, job),
+            delayProgress: true, cancellationMessage: "Проверка контрольных сумм остановлена.");
+    }
+
     private void PopulateHashMenu(MenuFlyoutSubItem menu)
     {
         foreach (var (label, method) in new (string, string)[]
