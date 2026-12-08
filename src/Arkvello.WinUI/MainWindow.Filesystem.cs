@@ -34,8 +34,11 @@ public sealed partial class MainWindow
         MoveToButton.IsEnabled = MoveToMenu.IsEnabled = selected;
         DeleteButton.IsEnabled = DeleteMenu.IsEnabled = selected || CanDeleteArchiveItems;
         RenameMenu.IsEnabled = FilesystemReady && CurrentItem() != null;
+        ViewFileMenu.IsEnabled = EditFileMenu.IsEnabled = SelectionReady && CanLaunchItem(CurrentItem());
+        CompareFileMenu.IsEnabled = ComparePaths() != null;
+        SplitFileMenu.IsEnabled = CombineFileMenu.IsEnabled = FileForVolumes() != null;
         PropertiesMenu.IsEnabled = CanShowProperties;
-        HashesMenu.IsEnabled = selected;
+        HashesMenu.IsEnabled = CanCalculateHashes;
         NewFolderMenu.IsEnabled = NewFileMenu.IsEnabled = PasteMenu.IsEnabled = FilesystemReady;
     }
     private async void OnCopyTo(object sender, RoutedEventArgs e) => await TransferDialog(false);

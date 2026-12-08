@@ -25,7 +25,8 @@ public sealed partial class MainWindow
             selected.All(item => (item.Attributes & FileAttributes.ReparsePoint) == 0));
         if (request == null || closing) { if (!closing) FocusFileList(); return; }
         var result = await RunOperation(request.UpdateExisting ? "Обновление архива" : "Создание архива",
-            job => ArchiveWriting.Run(request, job), delayProgress: true,
+            job => ArchiveWriting.Run(request, job, request.Volumes.Length == 0
+                ? archiveWorkFolder.Resolve(Path.GetFullPath(request.Destination)) : null), delayProgress: true,
             cancellationMessage: request.DeleteSources
                 ? "Если архив уже сохранён, часть исходных файлов и папок могла остаться."
                 : "Запись архива отменена до сохранения.");

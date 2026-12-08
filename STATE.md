@@ -16,10 +16,12 @@ Both benchmark modes use the upstream core and passed on Windows 11. The WinUI c
 
 Favorites saves ten disk or archive locations, including nested archive folders. Settings applies theme, scaling, file icons, grid lines, auto-refresh and extraction memory. On Windows 11, 162 client checks passed, including profile restoration, invalid input and cancelled changes. A desktop check confirmed Alt+Shift+7 and Alt+7 in an isolated profile.
 
+Work-folder policy and external viewer, editor and Diff are integrated. The Release build passed 31 preference checks and 110 WinUI command checks on Windows 11, including the custom scratch path, launch arguments and viewer cleanup. Split and Combine passed the UI round trip and 70 filesystem checks, including byte identity, missing parts, conflicts and cancellation. In 169 native checks, archive-member hashing matched all ten source-tree digests and retried passwords on encrypted ZIP and 7z. The latest WinUI suite matched the same SHA-256 inside and outside ZIP. Eight disposable fixture directories were cleaned with reports retained.
+
 # Rejected approaches
 
 The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
 
 # Next step
 
-Continue stage 6 with work-folder policy and external-application settings.
+Continue stage 6 with link and alternate-stream operations.

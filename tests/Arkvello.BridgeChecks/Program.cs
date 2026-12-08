@@ -89,6 +89,19 @@ void CheckArchiveWriting()
         var entries = archive.ReadEntries();
         uint inner = entries.Single(e => e.Path.EndsWith("inner.txt")).Index;
         uint top = entries.Single(e => e.Path == Path.GetFileName(member)).Index;
+        var single = archive.CalculateHashes([top], "SHA256", job);
+        Check($"archive-member stream SHA256 matches the exact Unicode source (0x{single.Result.HResult:X8})",
+            single.Result.Succeeded && single.Summary is { Files: 1, Folders: 0 } hash &&
+            hash.FirstFile == Path.GetFileName(member) &&
+            hash.Digests.Single().Data.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(member))),
+                StringComparison.OrdinalIgnoreCase));
+        var all = archive.CalculateHashes(entries.Select(item => item.Index).ToArray(), "*", job);
+        using var diskJob = new ArchiveJob(_ => new());
+        int disk = NativeApi.av_hash(diskJob, input, [Path.GetFileName(member), Path.GetFileName(folder)], 2, "*");
+        var diskSummary = diskJob.ReadHashSummary();
+        Check("archive and source tree use the same ten 7-Zip data and name digests",
+            disk == 0 && all.Result.Succeeded && all.Summary is { Files: 2, Folders: 1 } tree &&
+            tree.Bytes == diskSummary.Bytes && tree.Digests.Count == 10 && tree.Digests.SequenceEqual(diskSummary.Digests));
         string flat = Path.Combine(output, "flat"); Directory.CreateDirectory(flat);
         File.WriteAllText(Path.Combine(flat, "inner.txt"), "existing");
         Check("flat extraction and rename-existing policy", archive.Extract([inner], flat, job,
@@ -110,9 +123,16 @@ void CheckArchiveWriting()
         using var emptyArchive = NativeArchive.Open(empty, job).Archive!;
         Check("empty archive can be opened", emptyArchive.ReadEntries().Count == 0);
     }
-    using (var job = new ArchiveJob(_ => new()))
-        Check("update preserves unselected archive members", ArchiveWriting.Run(request with
-        { UpdateExisting = true, Paths = [Path.Combine(input, "another.txt")] }, job).Succeeded);
+    string customWork = Path.Combine(root, "рабочие архивы");
+    bool scratchObserved = false;
+    using (var job = new ArchiveJob(_ =>
+    {
+        scratchObserved |= Directory.Exists(customWork) && Directory.EnumerateDirectories(customWork).Any();
+        return new();
+    }))
+        Check("update uses custom work folder and cleans up after publication", ArchiveWriting.Run(request with
+        { UpdateExisting = true, Paths = [Path.Combine(input, "another.txt")] }, job, customWork).Succeeded &&
+            scratchObserved && !Directory.EnumerateFileSystemEntries(customWork).Any());
     using (var job = new ArchiveJob(_ => new()))
     using (var archive = NativeArchive.Open(request.Destination, job).Archive!)
         Check("updated archive contains both old and new members", archive.ReadEntries().Any(e => e.Path == "another.txt") &&
@@ -161,6 +181,12 @@ void CheckArchiveWriting()
         string abandoned = Path.Combine(output, name + "-abandoned");
         Check($"{name} cancelled password retry leaves destination untouched",
             encrypted.ExtractInteractive(indices, abandoned, cancelled, false, new()).Cancelled && !Directory.Exists(abandoned));
+        int hashPasswords = 0;
+        using var hashJob = new ArchiveJob(e => e.Kind == ArchiveEventKind.Password
+            ? new(0, ++hashPasswords == 1 ? "wrong" : "Fixture-Stage5") : new());
+        var hashed = encrypted.CalculateHashes(indices, "CRC32", hashJob);
+        Check($"{name} retries encrypted member hashing and publishes one complete digest",
+            hashed.Result.Succeeded && hashed.Summary?.Digests.Count == 1 && hashPasswords == 2);
     }
     using (var job = new ArchiveJob(_ => new()))
         Check("create encrypted headers in 7z", ArchiveWriting.Run(request with

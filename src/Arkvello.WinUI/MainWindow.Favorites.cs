@@ -123,7 +123,8 @@ public sealed partial class MainWindow
                     if (entry == null) throw new IOException("Вложенный архив из избранного не найден: " + member.Path);
                     string path = entry.Path.Replace('\\', '/');
                     string folder = path[..(path.LastIndexOf('/') + 1)];
-                    var nested = job.OpenWithPasswordRetry(() => parent.OpenChild(entry.Index, job, folder));
+                    string work = archiveWorkFolder.Resolve(target.Path);
+                    var nested = job.OpenWithPasswordRetry(() => parent.OpenChild(entry.Index, job, folder, work));
                     if (nested.Value is { } child) levels.Add(child);
                     if (!nested.Result.Succeeded || nested.Value == null) return nested.Result;
                 }

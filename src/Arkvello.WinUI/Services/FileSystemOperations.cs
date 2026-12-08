@@ -4,9 +4,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
-public sealed record FileDigest(string Method, string Data, string DataAndNames);
-public sealed record FileHashSummary(string FirstFile, ulong Files, ulong Folders, ulong Bytes, IReadOnlyList<FileDigest> Digests);
-
 // Filesystem commands never interpret a filename as a mask. Archive members use
 // their separate session/index contract and cannot enter this adapter.
 public static class FileSystemOperations
@@ -22,11 +19,7 @@ public static class FileSystemOperations
 
         job.HashEvents.Clear();
         var result = new ArchiveResult(NativeApi.av_hash(job, directory, names, (uint)names.Length, method), job.Issues);
-        if (!result.Succeeded) return (null, result);
-        var summary = job.HashEvents.Single(e => e.Kind == ArchiveEventKind.HashSummary);
-        var digests = job.HashEvents.Where(e => e.Kind == ArchiveEventKind.Digest).GroupBy(e => e.Path1)
-            .Select(group => new FileDigest(group.Key, group.Single(e => e.Code == 1).Path2, group.Single(e => e.Code == 2).Path2)).ToArray();
-        return (new(summary.Path1, summary.Completed, summary.Total, summary.Size1, digests), result);
+        return (result.Succeeded ? job.ReadHashSummary() : null, result);
     }
 
     public static string ValidateName(string name)

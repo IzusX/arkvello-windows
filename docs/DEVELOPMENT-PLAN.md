@@ -177,9 +177,10 @@ Status: in progress. Properties for filesystem selections use the Windows
 Shell sheet. Archive properties use WinUI and metadata supplied by 7-Zip.
 On Windows 11, desktop checks covered one and two filesystem files and archive
 members. The selected member's CRC, method and sizes matched the pinned CLI.
-The filesystem CRC/hash command uses the upstream hash service for all ten
-algorithms. Single-file and recursive selection digests match the pinned CLI.
-Hashing archive members and creating or verifying checksum files are still open.
+The CRC/hash command uses all ten upstream algorithms on disk and in archives.
+The archive route streams decoded bytes without writing extracted files. It
+matches the source tree's data and name digests. ZIP and 7z password retry
+passed. Creating and verifying checksum files are still open.
 Both benchmark modes run the pinned 7-Zip core. The WinUI dialog shows the
 memory estimate, LZMA measurements and the full upstream log. Windows 11
 checks exercised both modes, stopping and restarting, and a resized dialog.
@@ -187,8 +188,16 @@ Favorites stores ten numbered locations, including folders in nested archives.
 The Settings dialog applies theme, scale, file icons, grid lines, auto-refresh
 and the extraction memory limit through the Arkvello profile. Existing scale
 and memory values are read from their previous files when necessary.
-Work-folder policy, external programs and the remaining upstream settings
-are still open.
+The profile stores the work-folder policy (system, archive folder, custom,
+and removable-only) and external viewer, editor and Diff commands. Archive
+opening, member viewing and editing use the scratch policy. Archive writing
+uses the policy for single-file outputs and publishes from the destination
+directory; multi-volume publication stages beside the destination.
+Split and Combine operate on ordinary files with selectable part sizes,
+numbered or lettered input parts, conflict handling and cancellation. The
+Windows 11 dialog round trip reconstructed the exact source bytes.
+Links, alternate streams, temporary file management, remaining upstream
+settings and the full localization, accessibility and display review are open.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

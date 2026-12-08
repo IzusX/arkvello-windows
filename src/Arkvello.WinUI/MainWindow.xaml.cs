@@ -714,7 +714,8 @@ public sealed partial class MainWindow : Window
         var loadedProperties = new Dictionary<uint, IReadOnlyDictionary<uint, ArchiveProperty>>();
         var result = await RunOperation("Открытие вложенного архива", job =>
         {
-            var opened = job.OpenWithPasswordRetry(() => parent.OpenChild(index, job, parentFolder));
+            string work = archiveWorkFolder.Resolve(parent.RootPath);
+            var opened = job.OpenWithPasswordRetry(() => parent.OpenChild(index, job, parentFolder, work));
             candidate = opened.Value;
             return candidate != null && opened.Result.Succeeded ? LoadSessionColumns(candidate, selectedProperties, job, loadedProperties) : opened.Result;
         }, showSuccess: false, quietNotArchive: true, delayProgress: true);

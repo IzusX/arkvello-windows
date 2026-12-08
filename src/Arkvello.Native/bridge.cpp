@@ -419,6 +419,7 @@ class ExtractCallback final : public IFolderArchiveExtractCallback,
   UString currentPath;
 public:
   explicit ExtractCallback(Job &value) : job(value) {}
+  bool HadIssues = false;
   Z7_COM7F_IMF(RequestMemoryUse(UInt32 f, UInt32 t, UInt32 i, const wchar_t *p, UInt64 r, UInt64 *a, UInt32 *v)) { return job.memory(f, t, i, p, r, a, v); }
   Z7_COM7F_IMF(SetTotal(UInt64 total)) { job.total = total; return job.check(); }
   Z7_COM7F_IMF(SetCompleted(const UInt64 *value)) { return job.progress(value); }
@@ -442,10 +443,12 @@ public:
     AvEvent e{}; e.kind = 6; e.path1 = name; return job.emit(e);
   }
   Z7_COM7F_IMF(MessageError(const wchar_t *message)) {
+    HadIssues = true;
     AvEvent e{}; e.kind = 5; e.path1 = message; return job.emit(e);
   }
   Z7_COM7F_IMF(SetOperationResult(Int32 result, Int32 encrypted)) {
     if (result == NArchive::NExtract::NOperationResult::kOK) return job.check();
+    HadIssues = true;
     AvEvent e{}; e.kind = 5; e.code = (uint32_t)result; e.flags = (uint32_t)encrypted | 0x10000u; e.path1 = currentPath;
     return job.emit(e);
   }
@@ -566,7 +569,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 8; }
+uint32_t av_abi() { return 9; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -634,6 +637,26 @@ int32_t av_open_memory(const uint8_t *data, uint64_t size, const wchar_t *name, 
 }
 
 namespace {
+HRESULT EmitHashes(Job &job, const CHashBundle &hash, const UString &firstFile) {
+  RINOK(job.check())
+  if (hash.NumErrors) return S_OK;
+  AvEvent summary{}; summary.kind = 14; summary.completed = hash.NumFiles; summary.total = hash.NumDirs;
+  summary.size1 = hash.FilesSize; summary.path1 = firstFile;
+  RINOK(job.emit(summary))
+  for (unsigned i = 0; i < hash.Hashers.Size(); ++i) {
+    const auto &hasher = hash.Hashers[i];
+    const UString name(hasher.Name);
+    for (unsigned group = k_HashCalc_Index_DataSum; group <= k_HashCalc_Index_NamesSum; ++group) {
+      char digest[k_HashCalc_DigestSize_Max * 2 + k_HashCalc_ExtraSize * 2 + 16];
+      hasher.WriteToString(group, digest);
+      const UString value(digest);
+      AvEvent e{}; e.kind = 15; e.code = group; e.path1 = name; e.path2 = value;
+      RINOK(job.emit(e))
+    }
+  }
+  return S_OK;
+}
+
 class HashCallback final : public IHashCallbackUI {
   Job &job;
   UString firstFile;
@@ -668,23 +691,7 @@ public:
   }
   HRESULT SetOperationResult(UInt64, const CHashBundle &, bool) override { return job.check(); }
   HRESULT AfterLastFile(CHashBundle &hash) override {
-    RINOK(job.check())
-    if (hash.NumErrors) return S_OK; // Issues were emitted. Do not publish partial digests.
-    AvEvent summary{}; summary.kind = 14; summary.completed = hash.NumFiles; summary.total = hash.NumDirs;
-    summary.size1 = hash.FilesSize; summary.path1 = firstFile;
-    RINOK(job.emit(summary))
-    for (unsigned i = 0; i < hash.Hashers.Size(); ++i) {
-      const auto &hasher = hash.Hashers[i];
-      const UString name(hasher.Name);
-      for (unsigned group = k_HashCalc_Index_DataSum; group <= k_HashCalc_Index_NamesSum; ++group) {
-        char digest[k_HashCalc_DigestSize_Max * 2 + k_HashCalc_ExtraSize * 2 + 16];
-        hasher.WriteToString(group, digest);
-        const UString value(digest);
-        AvEvent e{}; e.kind = 15; e.code = group; e.path1 = name; e.path2 = value;
-        RINOK(job.emit(e))
-      }
-    }
-    return S_OK;
+    return EmitHashes(job, hash, firstFile);
   }
 };
 }
@@ -1213,6 +1220,56 @@ int32_t av_extract(void *sessionValue, void *jobValue, const uint32_t *indices,
     HRESULT h = session.link.GetArchive()->Extract(selected.ConstData(), selected.Size(), test, callback);
     HRESULT closeResult = closer.Close();
     return h == S_OK ? closeResult : h;
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
+}
+
+int32_t av_hash_members(void *sessionValue, void *jobValue, const uint32_t *indices,
+    uint32_t count, const wchar_t *method) {
+  if (!sessionValue || !jobValue || !indices || !count || !method || !*method) return E_INVALIDARG;
+  try {
+    auto &session = *static_cast<Session *>(sessionValue);
+    auto &job = *static_cast<Job *>(jobValue);
+    IInArchive *archive = session.link.GetArchive();
+    UInt32 itemCount = 0;
+    RINOK(archive->GetNumberOfItems(&itemCount))
+    UString firstFile;
+    for (uint32_t i = 0; i < count; ++i) {
+      RINOK(job.check())
+      if (indices[i] >= itemCount || (i && indices[i] <= indices[i - 1])) return E_INVALIDARG;
+      bool dir = false;
+      if (!firstFile.IsEmpty()) continue;
+      RINOK(Archive_IsItem_Dir(archive, indices[i], dir))
+      if (!dir) { RINOK(session.link.GetArc()->GetItem_Path(indices[i], firstFile)) }
+    }
+
+    CExternalCodecs external;
+    external.GetCodecs = session.codecs;
+    external.GetHashers = session.codecs;
+    RINOK(external.Load())
+    UStringVector methods;
+    methods.Add(method);
+    CHashBundle hash;
+    RINOK(hash.SetMethods(&external, methods))
+    auto *uiSpec = new ExtractCallback(job);
+    CMyComPtr<IFolderArchiveExtractCallback> ui = uiSpec;
+    auto *ecs = new CArchiveExtractCallback;
+    CMyComPtr<IArchiveExtractCallback> callback = ecs;
+    ecs->InitForMulti(false, NExtract::NPathMode::kFullPaths, NExtract::NOverwriteMode::kAsk,
+      NExtract::NZoneIdMode::kNone, true);
+    ecs->InitBeforeNewArchive();
+    ecs->SetHashMethods(&hash);
+    CExtractNtOptions options;
+    options.AltStreams.Val = true;
+    // Codecs decode in extract mode. The upstream callback runs in test mode,
+    // supplying only a hash stream and never opening an output file.
+    ecs->Init(options, nullptr, session.link.GetArc(), ui, false, true, FString(),
+      UStringVector(), false, (UInt64)(Int64)-1);
+    CArchiveExtractCallback_Closer closer(ecs);
+    const HRESULT decoded = archive->Extract(indices, count, false, callback);
+    const HRESULT closed = closer.Close();
+    if (decoded != S_OK) return decoded;
+    if (closed != S_OK || uiSpec->HadIssues) return closed;
+    return EmitHashes(job, hash, firstFile);
   } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
 }
 

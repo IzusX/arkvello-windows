@@ -81,6 +81,12 @@
         <MenuFlyoutItem x:Name="ExtractMenu" Text="Извлечь…" Click="OnExtract"/>
         <MenuFlyoutItem x:Name="TestMenu" Text="Проверить" Click="OnTest"/>
         <MenuFlyoutSeparator/>
+        <MenuFlyoutItem x:Name="ViewFileMenu" Text="Просмотреть" KeyboardAcceleratorTextOverride="F3" Click="OnViewFile"/>
+        <MenuFlyoutItem x:Name="EditFileMenu" Text="Редактировать…" KeyboardAcceleratorTextOverride="F4" Click="OnEdit"/>
+        <MenuFlyoutItem x:Name="CompareFileMenu" Text="Сравнить файлы…" Click="OnCompare"/>
+        <MenuFlyoutItem x:Name="SplitFileMenu" Text="Разбить файл…" Click="OnSplitFile"/>
+        <MenuFlyoutItem x:Name="CombineFileMenu" Text="Объединить части…" Click="OnCombineFile"/>
+        <MenuFlyoutSeparator/>
         <MenuFlyoutItem x:Name="NewFolderMenu" Text="Создать папку…" KeyboardAcceleratorTextOverride="F7" Click="OnNewFolder"/>
         <MenuFlyoutItem x:Name="NewFileMenu" Text="Создать файл…" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewFile"/>
         <MenuFlyoutItem x:Name="RenameMenu" Text="Переименовать" KeyboardAcceleratorTextOverride="F2" Click="OnRename"/>
@@ -104,7 +110,6 @@
         <MenuFlyoutItem Text="Выделить по типу" KeyboardAcceleratorTextOverride="Alt+Num +" Click="OnSelectionType"/>
         <MenuFlyoutItem Text="Снять выделение по типу" KeyboardAcceleratorTextOverride="Alt+Num −" Tag="Deselect" Click="OnSelectionType"/>
         <ToggleMenuFlyoutItem x:Name="MarkModeMenu" Text="Независимые отметки" Click="OnMarkMode"/>
-        <MenuFlyoutSeparator/><MenuFlyoutItem Text="Редактировать в Блокноте…" Click="OnEdit"/>
       </MenuBarItem>
       <MenuBarItem Title="Вид">
         <MenuFlyoutItem Text="Таблица" Tag="Details" Click="OnView"/>

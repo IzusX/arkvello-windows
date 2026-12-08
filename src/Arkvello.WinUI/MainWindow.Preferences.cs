@@ -18,7 +18,8 @@ public sealed partial class MainWindow
         WindowBounds? Bounds = null, bool AutoRefresh = true,
         Dictionary<string, CompressionPreset>? Compression = null, string ArchiveFormat = "7z",
         FavoriteLocation?[]? Favorites = null, int? ScalePercent = null, ulong? ExtractionMemoryLimit = null,
-        bool RealFileIcons = true, bool GridLines = false);
+        bool RealFileIcons = true, bool GridLines = false, WorkFolder? ArchiveWorkFolder = null,
+        string? Viewer = null, string? Editor = null, string? Diff = null);
 
     private static readonly string DefaultWindowPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arkvello", "window.json");
@@ -71,6 +72,10 @@ public sealed partial class MainWindow
             ? limit : useLegacySettings ? MemoryPreference.Load() : ulong.MaxValue;
         realFileIcons = preferences.RealFileIcons;
         gridLines = preferences.GridLines;
+        archiveWorkFolder = preferences.ArchiveWorkFolder ?? new();
+        viewerCommand = preferences.Viewer ?? "";
+        editorCommand = preferences.Editor ?? "";
+        diffCommand = preferences.Diff ?? "";
         RestoreFavorites(preferences.Favorites);
     }
 
@@ -153,7 +158,8 @@ public sealed partial class MainWindow
         return new(WindowHost.RequestedTheme.ToString(), split, splitRatio, Capture(panels[0]), Capture(panels[1]),
             [.. recentPaths], [.. transferDestinations], [.. extractDestinations], windowBounds, autoRefresh,
             compressionPresets.Count == 0 ? null : compressionPresets, lastArchiveFormat,
-            [.. favorites], scalePercent, extractionMemoryLimit, realFileIcons, gridLines);
+            [.. favorites], scalePercent, extractionMemoryLimit, realFileIcons, gridLines,
+            archiveWorkFolder, viewerCommand, editorCommand, diffCommand);
     }
 
     private void SaveWindowPreferences()

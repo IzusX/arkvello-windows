@@ -312,9 +312,59 @@ public sealed partial class MainWindow
         record("Extract toolbar command unpacks a selected archive from filesystem",
             File.ReadAllText(Path.Combine(output, Path.GetFileName(input))) == File.ReadAllText(input));
 
+        await Navigate(folder, false);
+        list.SelectedItem = entries.Single(e => e.FullPath == input);
+        UpdateStatus();
+        record("volume commands are available for one disk file", SplitFileMenu.IsEnabled && CombineFileMenu.IsEnabled);
+        var splitting = RunFileVolumes(split: true);
+        var split = await WaitForDialog("Разбить файл");
+        FindControls<TextBox>(split).Single(c => Equals(c.Header, "Размер частей")).Text = "5";
+        InvokeDialogButton(split, "Разбить");
+        InvokeDialogButton(await WaitForDialog("Операция завершена"), "Закрыть");
+        await splitting;
+        string first = input + ".001";
+        record("split dialog writes numbered files and selects the first part", entries.Any(e => e.FullPath == first) &&
+            list.SelectedItem is Models.FileEntry part && part.FullPath == first);
+        var joining = RunFileVolumes(split: false);
+        var join = await WaitForDialog("Объединить части");
+        string joined = Path.Combine(folder, "joined");
+        FindControls<TextBox>(join).Single(c => Equals(c.Header, "Папка назначения")).Text = joined;
+        InvokeDialogButton(join, "Объединить");
+        InvokeDialogButton(await WaitForDialog("Операция завершена"), "Закрыть");
+        await joining;
+        record("combine dialog restores the original file bytes", File.ReadAllBytes(Path.Combine(joined, Path.GetFileName(input)))
+            .SequenceEqual(File.ReadAllBytes(input)));
+        list.SelectedItems.Clear();
+        list.SelectedItems.Add(entries.Single(e => e.FullPath == input));
+        list.SelectedItems.Add(entries.Single(e => e.FullPath == first));
+        UpdateStatus();
+        record("external compare takes the two selected exact disk paths",
+            CompareFileMenu.IsEnabled && ComparePaths() is { } comparison &&
+            comparison.Order(StringComparer.Ordinal).SequenceEqual(new[] { input, first }.Order(StringComparer.Ordinal)));
+
         await OpenArchive(zip, false);
         list.SelectedItem = entries.Single(e => e.Name == Path.GetFileName(input));
         UpdateStatus();
+        var archiveHashing = ShowHashes("SHA256");
+        var archiveHashes = await WaitForDialog("Контрольные суммы");
+        record("archive checksum dialog matches the filesystem SHA256",
+            FindControls<TextBox>(archiveHashes).Single().Text.Contains("SHA256: " + expectedHash, StringComparison.Ordinal));
+        InvokeDialogButton(archiveHashes, "Закрыть");
+        await archiveHashing;
+        string work = Path.Combine(folder, "viewer-work");
+        archiveWorkFolder = new(WorkFolderMode.Custom, work);
+        viewerCommand = "\"" + Path.Combine(Environment.SystemDirectory, "fc.exe") + "\" /b \"" + input + "\"";
+        var viewing = ViewCurrent();
+        var viewer = await WaitForDialog("Просмотр файла");
+        string temporary = Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories).Single();
+        record("archive viewer exports the selected member to the configured work folder",
+            ViewFileMenu.IsEnabled == false && File.ReadAllBytes(temporary).SequenceEqual(File.ReadAllBytes(input)));
+        InvokeDialogButton(viewer, "Удалить копию");
+        await viewing;
+        record("closing the archive viewer prompt removes the owned copy",
+            !Directory.EnumerateFileSystemEntries(work).Any());
+        archiveWorkFolder = new();
+        viewerCommand = "";
         var properties = ShowProperties();
         var details = await WaitForDialog("Свойства");
         var propertyRows = FindControls<TextBlock>(details).ToArray();

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Arkvello.Services;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -76,6 +77,22 @@ public sealed partial class MainWindow
 
                 settings = ShowSettings();
                 dialog = await SettingsDialog();
+                var modeField = Controls<ComboBox>(dialog).Single(field => Equals(field.Header, "Рабочая папка"));
+                modeField.SelectedItem = modeField.Items.Cast<ComboBoxItem>().Single(item => Equals(item.Tag, WorkFolderMode.Custom));
+                await Task.Delay(50);
+                var folder = Controls<TextBox>(dialog).Single(field => Equals(field.Header, "Путь к рабочей папке"));
+                folder.Text = "relative";
+                Press(dialog, "Применить");
+                await Task.Delay(100);
+                Check("relative work-folder path is rejected without saving",
+                    currentDialog == dialog && archiveWorkFolder.Mode == WorkFolderMode.System);
+                folder.Text = Path.Combine(output, "Работа с архивами");
+                var editor = Controls<TextBox>(dialog).Single(field => Equals(field.Header, "Редактор (F4)"));
+                editor.Text = "relative.exe";
+                Press(dialog, "Применить");
+                await Task.Delay(100);
+                Check("invalid external command is rejected without saving", currentDialog == dialog && editorCommand.Length == 0);
+                editor.Text = TestExternalCommand(output);
                 Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Значки файлов из Проводника")).IsChecked = false;
                 Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Линии сетки в таблице")).IsChecked = true;
                 var scale = Controls<ComboBox>(dialog).Single(field => Equals(field.Header, "Масштаб основного окна"));
@@ -86,6 +103,9 @@ public sealed partial class MainWindow
                 Check("applying settings updates both file-list rendering and the extraction limit",
                     !realFileIcons && gridLines && scalePercent == 90 && left.RefreshIcons == null &&
                     extractionMemoryLimit == 2048 * BytesPerMiB);
+                Check("applying settings uses the custom work folder and the executable with arguments",
+                    archiveWorkFolder.Resolve(Path.Combine(output, "source.7z")) == folder.Text &&
+                    editorCommand == TestExternalCommand(output));
 
                 OnTheme(ThemeMenu.Items[2], new RoutedEventArgs());
                 await SetTwoPanels(true);
@@ -146,6 +166,19 @@ public sealed partial class MainWindow
                     favorites[0]?.Path == Path.Combine(output, "recent") && favorites[9] == null &&
                     !realFileIcons && gridLines && scalePercent == 90 && extractionMemoryLimit == 2048 * BytesPerMiB &&
                     left.RefreshIcons == null && right.RefreshIcons == null);
+                string archivePath = Path.Combine(output, "source.7z");
+                Check("new process restores work-folder policy and external command",
+                    archiveWorkFolder.Mode == WorkFolderMode.Custom &&
+                    archiveWorkFolder.Resolve(archivePath) == Path.Combine(output, "Работа с архивами") &&
+                    editorCommand == TestExternalCommand(output));
+                Check("current folder uses the physical archive path and removable-only falls back on a fixed drive",
+                    new WorkFolder(WorkFolderMode.Current).Resolve(archivePath) == output &&
+                    (archiveWorkFolder with { RemovableOnly = true }).Resolve(archivePath) == output);
+                bool parsed = ExternalApplication.TryParse(editorCommand, out var command);
+                string secondPath = Path.Combine(output, "ещё один [2].txt");
+                Check("external launch preserves arguments and both Unicode file paths as separate tokens",
+                    parsed && command!.Executable == Path.Combine(output, "Программа просмотра.exe") &&
+                    command.CreateStartInfo(archivePath, secondPath).ArgumentList.SequenceEqual(["--wait", "a b", archivePath, secondPath]));
                 Check("new process opens maximized and retains the stored normal position and size",
                     windowBounds == windowPreferences.Bounds && windowBounds?.Maximized == true &&
                     ((OverlappedPresenter)AppWindow.Presenter).State == OverlappedPresenterState.Maximized);
@@ -173,4 +206,7 @@ public sealed partial class MainWindow
             RequestClose();
         }
     }
+
+    private static string TestExternalCommand(string output) =>
+        "\"" + Path.Combine(output, "Программа просмотра.exe") + "\" --wait \"a b\"";
 }

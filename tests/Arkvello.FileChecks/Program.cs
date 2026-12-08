@@ -17,6 +17,54 @@ void Reject(string name, Action action)
     try { action(); } catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException or System.ComponentModel.Win32Exception) { Check(name, true); return; }
     Check(name, false);
 }
+void VerifyVolumes()
+{
+    string source = Path.Combine(Folder("volume-source"), "данные [1].bin");
+    byte[] data = new byte[2_500_000];
+    new Random(7).NextBytes(data);
+    File.WriteAllBytes(source, data);
+    string parts = Folder("volumes");
+    string output = Folder("joined");
+    string prefix = Path.Combine(parts, Path.GetFileName(source));
+    ulong[] sizes = [400_000, 1_000_000];
+    using var job = new ArchiveJob(_ => new());
+    Check("split repeats the last size and reports the expected part count", FileVolumes.Count((ulong)data.Length, sizes) == 4 &&
+        FileVolumes.Split(source, parts, sizes, 4, job).Succeeded &&
+        Enumerable.Range(1, 4).Select(index => new FileInfo(prefix + $".{index:D3}").Length)
+            .SequenceEqual([400_000, 1_000_000, 1_000_000, 100_000]));
+    string first = prefix + ".001";
+    var sequence = FileVolumes.FindParts(first, job);
+    Check("combine restores exact bytes and keeps the original parts",
+        FileVolumes.Combine(sequence, output, job).Succeeded &&
+        File.ReadAllBytes(Path.Combine(output, Path.GetFileName(source))).SequenceEqual(data) &&
+        Directory.GetFiles(parts).Length == 4);
+    Reject("combine refuses to overwrite an existing destination", () => FileVolumes.Combine(sequence, output, job));
+    Reject("split refuses to overwrite existing numbered parts", () => FileVolumes.Split(source, parts, sizes, 4, job));
+    Check("a split collision preserves all existing parts and cleans staging", Directory.GetFileSystemEntries(parts).Length == 4);
+    File.Move(prefix + ".003", prefix + ".saved");
+    Reject("combine detects a missing intermediate volume", () => FileVolumes.FindParts(first, job));
+    Reject("combine rejects selecting a part after the first", () => FileVolumes.FindParts(prefix + ".002", job));
+    string lettered = Folder("lettered");
+    File.WriteAllText(Path.Combine(lettered, "volume.aa"), "foo");
+    File.WriteAllText(Path.Combine(lettered, "volume.ab"), "bar");
+    var letters = FileVolumes.FindParts(Path.Combine(lettered, "volume.aa"), job);
+    Check("combine supports lettered parts", FileVolumes.Combine(letters, output, job).Succeeded &&
+        File.ReadAllText(Path.Combine(output, "volume")) == "foobar");
+    string cancelled = Folder("cancelled-volumes");
+    ArchiveJob? cancelCurrent = null;
+    using var cancel = new ArchiveJob(e =>
+    {
+        if (e.Kind == ArchiveEventKind.Progress && e.Completed > 0) cancelCurrent!.Cancel();
+        return new();
+    });
+    cancelCurrent = cancel;
+    try { FileVolumes.Split(source, cancelled, sizes, 4, cancel); Check("split reports cancellation", false); }
+    catch (OperationCanceledException)
+    {
+        Check("split cancellation publishes no parts and keeps the source", !Directory.EnumerateFileSystemEntries(cancelled).Any() &&
+            File.ReadAllBytes(source).SequenceEqual(data));
+    }
+}
 string Folder(string name) => Directory.CreateDirectory(Path.Combine(root, name)).FullName;
 ArchiveResult Transfer(string[] paths, string target, bool move = false, int answer = 2)
 {
@@ -33,6 +81,7 @@ string child = FileSystemOperations.Create(input, "папка", true);
 File.WriteAllText(Path.Combine(child, "inner.txt"), "inside");
 Check("create exact Unicode file and folder", File.Exists(text) && Directory.Exists(child));
 VerifyHashes();
+VerifyVolumes();
 Reject("create file never truncates existing data", () => FileSystemOperations.Create(input, "точный [1].txt", false));
 Reject("create existing folder reports conflict", () => FileSystemOperations.Create(input, "папка", true));
 string renamed = FileSystemOperations.Rename(text, "новое Ω.txt");

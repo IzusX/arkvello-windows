@@ -22,6 +22,8 @@ public sealed record ArchiveEvent(ArchiveEventKind Kind, uint Code, uint Index, 
     ulong Completed, ulong Total, ulong Size1, ulong Size2, ulong Time1, ulong Time2, string Path1, string Path2);
 public sealed record PromptReply(int Value = 0, string? Password = null);
 public sealed record ArchiveEntry(uint Index, string Path, bool IsDirectory, ulong? Size, ulong PackedSize, DateTime? Modified);
+public sealed record FileDigest(string Method, string Data, string DataAndNames);
+public sealed record FileHashSummary(string FirstFile, ulong Files, ulong Folders, ulong Bytes, IReadOnlyList<FileDigest> Digests);
 public sealed record ArchiveResult(int HResult, IReadOnlyList<ArchiveEvent> Issues)
 {
     public bool Cancelled => HResult == unchecked((int)0x80004004);
@@ -45,6 +47,13 @@ public sealed class ArchiveJob : SafeHandleZeroOrMinusOneIsInvalid
     private readonly Dictionary<uint, ArchiveProperty> properties = [];
     internal List<ArchiveDetail> Details { get; } = [];
     internal List<ArchiveEvent> HashEvents { get; } = [];
+    internal FileHashSummary ReadHashSummary()
+    {
+        var summary = HashEvents.Single(e => e.Kind == ArchiveEventKind.HashSummary);
+        var digests = HashEvents.Where(e => e.Kind == ArchiveEventKind.Digest).GroupBy(e => e.Path1)
+            .Select(group => new FileDigest(group.Key, group.Single(e => e.Code == 1).Path2, group.Single(e => e.Code == 2).Path2)).ToArray();
+        return new(summary.Path1, summary.Completed, summary.Total, summary.Size1, digests);
+    }
     private int passwordRequests;
     private bool retryPassword;
     private bool rememberPassword;
@@ -66,6 +75,11 @@ public sealed class ArchiveJob : SafeHandleZeroOrMinusOneIsInvalid
     internal void ReportIssue(uint code, string text)
     {
         lock (issues) issues.Add(new(ArchiveEventKind.Issue, code, 0, 0, 0, 0, 0, 0, 0, 0, text, ""));
+    }
+    internal void ReportFileProgress(ulong completed, ulong total, string path)
+    {
+        handler(new(ArchiveEventKind.CurrentPath, 0, 0, 0, 0, 0, 0, 0, 0, 0, path, ""));
+        handler(new(ArchiveEventKind.Progress, 0, 0, 0, completed, total, 0, 0, 0, 0, "", ""));
     }
     internal (T? Value, ArchiveResult Result) OpenWithPasswordRetry<T>(Func<(T? Value, ArchiveResult Result)> open)
         where T : class
@@ -211,6 +225,16 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
     }
     public ArchiveResult ExportItem(uint index, string output, ArchiveJob job) =>
         new(NativeApi.av_export_item(this, job, index, output), job.Issues);
+    public (FileHashSummary? Summary, ArchiveResult Result) CalculateHashes(uint[] indices, string method, ArchiveJob job)
+    {
+        uint[] selected = indices.Distinct().Order().ToArray();
+        var result = job.ExtractWithPasswordRetry(() =>
+        {
+            job.HashEvents.Clear();
+            return new(NativeApi.av_hash_members(this, job, selected, (uint)selected.Length, method), job.Issues);
+        }, null);
+        return (result.Succeeded ? job.ReadHashSummary() : null, result);
+    }
     public ArchiveResult ReplaceItem(uint index, string replacement, string output, ArchiveJob job) =>
         new(NativeApi.av_replace_item(this, job, index, replacement, output), job.Issues);
     internal bool CanDeleteItems => NativeApi.av_can_delete_items(this) != 0;
@@ -242,7 +266,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 8;
+    internal const uint Abi = 9;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -284,6 +308,8 @@ internal static class NativeApi
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_hash(ArchiveJob job, string directory,
         [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, uint count, string method);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_hash_members(NativeArchive session, ArchiveJob job, uint[] indices, uint count, string method);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     internal static extern ulong av_bench_memory(uint threads, ulong dictionary, int total);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

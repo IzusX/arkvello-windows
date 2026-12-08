@@ -53,7 +53,7 @@ internal static class ArchiveWriting
         return formats.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    internal static ArchiveResult Run(ArchiveWriteRequest request, ArchiveJob job)
+    internal static ArchiveResult Run(ArchiveWriteRequest request, ArchiveJob job, string? workFolder = null)
     {
         string target = Path.GetFullPath(request.Destination);
         string parent = Path.GetDirectoryName(target) ?? throw new IOException("Укажите имя архива.");
@@ -75,10 +75,19 @@ internal static class ArchiveWriting
             throw new IOException("Файл назначения уже существует.");
         if (request.DeleteSources) CheckDeletionSources(paths, job);
 
+        string work = request.Volumes.Length == 0 && workFolder != null ? Path.GetFullPath(workFolder) : parent;
+        if (paths.Any(path => Directory.Exists(path) &&
+            (Path.TrimEndingDirectorySeparator(work).Equals(path, StringComparison.OrdinalIgnoreCase) ||
+             work.StartsWith(Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar,
+                 StringComparison.OrdinalIgnoreCase))))
+            throw new IOException("Выберите рабочую папку за пределами добавляемых папок.");
+        bool separateWork = !Path.TrimEndingDirectorySeparator(work).Equals(Path.TrimEndingDirectorySeparator(parent), StringComparison.OrdinalIgnoreCase);
         job.ThrowIfCancellationRequested();
         string staging = Path.Combine(parent, ".arkvello-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         string prepared = Path.Combine(staging, name);
+        string scratch = separateWork ? Path.Combine(work, ".arkvello-" + Guid.NewGuid().ToString("N")) : staging;
+        string writerOutput = Path.Combine(scratch, name);
         string backup = Path.Combine(staging, "previous-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool preserve = false;
         bool published = false;
@@ -86,6 +95,21 @@ internal static class ArchiveWriting
         ArchiveSourceStamp? before = null;
         void Publish()
         {
+            if (separateWork)
+            {
+                using var input = File.OpenRead(writerOutput);
+                using var output = new FileStream(prepared, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                byte[] buffer = new byte[128 * 1024];
+                int count;
+                while ((count = input.Read(buffer)) > 0)
+                {
+                    job.ThrowIfCancellationRequested();
+                    output.Write(buffer, 0, count);
+                    job.ReportFileProgress((ulong)output.Position, (ulong)input.Length, target);
+                }
+                output.Flush(flushToDisk: true);
+                job.ThrowIfCancellationRequested();
+            }
             if (before != null)
             {
                 try
@@ -117,13 +141,14 @@ internal static class ArchiveWriting
         }
         try
         {
+            if (separateWork) Directory.CreateDirectory(scratch);
             using (var source = request.UpdateExisting ? OpenUpdateSource(target) : null)
             {
                 if (source != null) before = ArchiveSourceStamp.Capture(source, job);
                 var properties = request.Properties.ToArray();
                 var options = new NativeApi.WriteOptions
                 {
-                    Format = request.Format, Source = source == null ? null : target, Output = prepared,
+                    Format = request.Format, Source = source == null ? null : target, Output = writerOutput,
                     Password = request.Password, SfxModule = request.SfxModule,
                     NumProperties = (uint)properties.Length, NumVolumes = (uint)request.Volumes.Length,
                     Action = (uint)request.Action, PathMode = (uint)request.PathMode, Flags = (uint)request.Flags
@@ -135,6 +160,7 @@ internal static class ArchiveWriting
                         // source cleanup. Release our read lease before replacement.
                         if (job.Issues.Count != 0 || job.CancellationRequested) return false;
                         try { source?.Dispose(); Publish(); return true; }
+                        catch (OperationCanceledException) { return false; }
                         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                         { publicationError = error; return false; }
                     };
@@ -162,6 +188,7 @@ internal static class ArchiveWriting
         finally
         {
             job.PublishBeforeDeleting = null;
+            if (separateWork && Directory.Exists(scratch)) CleanStaging(scratch, writerOutput, Path.Combine(scratch, Path.GetFileName(backup)));
             if (!preserve) CleanStaging(staging, prepared, backup);
         }
     }

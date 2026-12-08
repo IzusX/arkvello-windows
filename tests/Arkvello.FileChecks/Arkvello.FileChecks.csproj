@@ -3,6 +3,7 @@
   <ItemGroup>
     <Compile Include="../../src/Arkvello.WinUI/Services/NativeArchive.cs" Link="NativeArchive.cs"/>
     <Compile Include="../../src/Arkvello.WinUI/Services/FileSystemOperations.cs" Link="FileSystemOperations.cs"/>
+    <Compile Include="../../src/Arkvello.WinUI/Services/FileVolumes.cs" Link="FileVolumes.cs"/>
     <Content Include="../../build/native-bridge/Arkvello.Native.dll;../../build/windows-x64/7z.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

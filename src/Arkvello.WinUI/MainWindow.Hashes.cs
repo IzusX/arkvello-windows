@@ -8,6 +8,9 @@ namespace Arkvello;
 
 public sealed partial class MainWindow
 {
+    private bool CanCalculateHashes => SelectionReady && (FilesystemReady || archiveSession != null) &&
+        (list.SelectedItems.Count > 0 || CurrentItem() != null);
+
     private void PopulateHashMenu(MenuFlyoutSubItem menu)
     {
         foreach (var (label, method) in new (string, string)[]
@@ -25,14 +28,18 @@ public sealed partial class MainWindow
 
     private async Task ShowHashes(string method)
     {
-        if (!FilesystemReady) return;
-        var paths = OperatedFiles().Select(item => item.FullPath).ToArray();
-        if (paths.Length == 0) return;
+        if (!CanCalculateHashes) return;
+        var files = OperatedFiles();
+        var session = archiveSession;
+        string[] paths = session == null ? files.Select(item => item.FullPath).ToArray() : [];
+        uint[] indices = session == null ? [] : ArchiveIndices(files);
+        if (session != null && indices.Length == 0) return;
         string folder = directory;
         FileHashSummary? summary = null;
         var result = await RunOperation("Расчёт контрольных сумм", job =>
         {
-            var calculated = FileSystemOperations.CalculateHashes(folder, paths, method, job);
+            var calculated = session == null ? FileSystemOperations.CalculateHashes(folder, paths, method, job)
+                : session.Archive.CalculateHashes(indices, method, job);
             summary = calculated.Summary;
             return calculated.Result;
         }, showSuccess: false, delayProgress: true, cancellationMessage: "Расчёт контрольных сумм остановлен.");

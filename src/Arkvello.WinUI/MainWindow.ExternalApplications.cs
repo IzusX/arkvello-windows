@@ -1,0 +1,100 @@
+using System.Diagnostics;
+using Arkvello.Models;
+using Arkvello.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Arkvello;
+
+public sealed partial class MainWindow
+{
+    private bool CanLaunchItem(FileEntry? item) =>
+        item is { IsDirectory: false } && (archiveSession == null ? FilesystemReady : item.ArchiveIndex.HasValue);
+
+    private async void OnViewFile(object sender, RoutedEventArgs e) => await ViewCurrent();
+
+    private static void LaunchExternal(string command, params string[] files)
+    {
+        ExternalApplication application;
+        if (string.IsNullOrWhiteSpace(command))
+            application = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"), "");
+        else if (ExternalApplication.TryParse(command, out var configured))
+            application = configured!;
+        else throw new IOException("Проверьте путь к внешней программе в настройках.");
+        using var process = Process.Start(application.CreateStartInfo(files));
+    }
+
+    private async Task ViewCurrent()
+    {
+        if (!SelectionReady || CurrentItem() is not { } item || !CanLaunchItem(item)) return;
+        if (archiveSession is not { } session)
+        {
+            try { LaunchExternal(viewerCommand, item.FullPath); }
+            catch (Exception error) { ShowError(error.Message); }
+            return;
+        }
+
+        ArchiveTemporaryFile? output = null;
+        bool preserve = false;
+        try
+        {
+            var result = await RunOperation("Подготовка к просмотру", job =>
+            {
+                output = new(item.Name, archiveWorkFolder.Resolve(session.RootPath));
+                return session.Archive.ExportItem(item.ArchiveIndex!.Value, output.Path, job);
+            }, showSuccess: false, delayProgress: true);
+            if (closing || result?.Succeeded != true || output == null) return;
+            LaunchExternal(viewerCommand, output.Path);
+            preserve = true;
+            var body = new TextBlock
+            {
+                Text = item.Name + "\n\nЗакройте файл в программе просмотра перед удалением временной копии.\n\n" + output.Path,
+                MaxWidth = 480,
+                TextWrapping = TextWrapping.Wrap
+            };
+            configuring = true;
+            UpdateStatus();
+            try
+            {
+                var answer = await NewDialog("Просмотр файла", body, "Удалить копию", "Оставить копию").ShowAsync();
+                preserve = answer != ContentDialogResult.Primary;
+            }
+            finally { configuring = false; UpdateStatus(); }
+        }
+        catch (Exception error) { ShowError(error.Message); }
+        finally
+        {
+            if (!preserve) output?.Dispose();
+            if (closing) Close();
+            else FocusFileList();
+        }
+    }
+
+    private string[]? ComparePaths()
+    {
+        if (!FilesystemReady) return null;
+        var files = list.SelectedItems;
+        if (files.Count == 2 && files[0] is FileEntry { IsDirectory: false } left &&
+            files[1] is FileEntry { IsDirectory: false } right)
+            return [left.FullPath, right.FullPath];
+        string otherDirectory = OtherFilesystemDirectory;
+        if (otherDirectory.Length == 0 || FileForVolumes() is not { } first) return null;
+
+        var otherSelection = OtherPanel.List.SelectedItems;
+        if (otherSelection.Count == 1 && otherSelection[0] is FileEntry second)
+            return second.IsDirectory ? null : [first.FullPath, second.FullPath];
+        return [first.FullPath, Path.Combine(otherDirectory, first.Name)];
+    }
+
+    private void OnCompare(object sender, RoutedEventArgs e)
+    {
+        if (ComparePaths() is not { } paths) return;
+        if (string.IsNullOrWhiteSpace(diffCommand))
+        {
+            ShowError("Укажите программу сравнения в настройках.");
+            return;
+        }
+        try { LaunchExternal(diffCommand, paths); }
+        catch (Exception error) { ShowError(error.Message); }
+    }
+}

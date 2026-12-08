@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Arkvello.Models;
 using Arkvello.Services;
 using Microsoft.UI.Xaml;
@@ -16,7 +15,8 @@ public sealed partial class MainWindow
     private FileEntry? lastCurrentItem { get => activePanel.Current; set => activePanel.Current = value; }
     private FileEntry? CurrentItem()
     {
-        for (var source = FocusManager.GetFocusedElement(Root.XamlRoot) as DependencyObject;
+        var focused = Root.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+        for (var source = focused as DependencyObject;
              source != null && !ReferenceEquals(source, list); source = VisualTreeHelper.GetParent(source))
             if (source is Microsoft.UI.Xaml.Controls.Primitives.SelectorItem container && list.ItemFromContainer(container) is FileEntry item) return item;
         return entries.FirstOrDefault(e => e.Identity == lastCurrentItem?.Identity) ?? list.SelectedItem as FileEntry;
@@ -26,8 +26,11 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout();
         var open = new MenuFlyoutItem { Text = "Открыть", KeyboardAcceleratorTextOverride = "Enter" };
         open.Click += async (_, _) => { if (CurrentItem() is { } item && !busy && !configuring) await OpenItem(item); };
-        var edit = new MenuFlyoutItem { Text = "Редактировать в Блокноте…", KeyboardAcceleratorTextOverride = "F4" };
+        var view = new MenuFlyoutItem { Text = "Просмотреть", KeyboardAcceleratorTextOverride = "F3" };
+        view.Click += OnViewFile;
+        var edit = new MenuFlyoutItem { Text = "Редактировать…", KeyboardAcceleratorTextOverride = "F4" };
         edit.Click += async (_, _) => await EditCurrent();
+        var diff = new MenuFlyoutItem { Text = "Сравнить файлы…" }; diff.Click += OnCompare;
         var extract = new MenuFlyoutItem { Text = "Извлечь…" }; extract.Click += OnExtract;
         var test = new MenuFlyoutItem { Text = "Проверить архив" }; test.Click += OnTest;
         var add = new MenuFlyoutItem { Text = "Добавить в архив…" }; add.Click += OnAddToArchive;
@@ -42,7 +45,8 @@ public sealed partial class MainWindow
         var rename = new MenuFlyoutItem { Text = "Переименовать", KeyboardAcceleratorTextOverride = "F2" }; rename.Click += OnRename;
         var delete = new MenuFlyoutItem { Text = "Удалить…", KeyboardAcceleratorTextOverride = "Delete" }; delete.Click += OnDelete;
         var folder = new MenuFlyoutItem { Text = "Создать папку…", KeyboardAcceleratorTextOverride = "F7" }; folder.Click += OnNewFolder;
-        menu.Items.Add(open); menu.Items.Add(edit); menu.Items.Add(add); menu.Items.Add(extract); menu.Items.Add(test); menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(open); menu.Items.Add(view); menu.Items.Add(edit); menu.Items.Add(diff);
+        menu.Items.Add(add); menu.Items.Add(extract); menu.Items.Add(test); menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(copy); menu.Items.Add(cut); menu.Items.Add(paste); menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(folder);
         menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(refresh); menu.Items.Add(columnsMenu); menu.Items.Add(hashes); menu.Items.Add(properties);
         menu.Opening += (_, _) =>
@@ -50,12 +54,13 @@ public sealed partial class MainWindow
             if (!ActivatePanel(pane)) return;
             var item = CurrentItem(); bool ready = !busy && !configuring;
             open.IsEnabled = ready && item != null;
-            edit.IsEnabled = ready && archiveSession != null && item is { IsDirectory: false, ArchiveIndex: not null };
+            view.IsEnabled = edit.IsEnabled = ready && CanLaunchItem(item);
+            diff.IsEnabled = ComparePaths() != null;
             extract.IsEnabled = test.IsEnabled = CanExtractOrTest;
             add.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
             refresh.IsEnabled = columnsMenu.IsEnabled = ready; properties.IsEnabled = CanShowProperties;
             copy.IsEnabled = cut.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
-            hashes.IsEnabled = copy.IsEnabled;
+            hashes.IsEnabled = CanCalculateHashes;
             delete.IsEnabled = copy.IsEnabled || CanDeleteArchiveItems;
             rename.IsEnabled = FilesystemReady && item != null; paste.IsEnabled = folder.IsEnabled = FilesystemReady;
         };
@@ -80,6 +85,7 @@ public sealed partial class MainWindow
         list.PreviewKeyDown += async (_, e) =>
         {
             if (pane != activePanel || busy || configuring || renameBox != null) return;
+            if (e.Key == VirtualKey.F3) { e.Handled = true; await ViewCurrent(); }
             if (e.Key == VirtualKey.F4) { e.Handled = true; await EditCurrent(); }
             if (e.Key == VirtualKey.Insert && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Shift) && CurrentItem() is { } current)
             {
@@ -106,19 +112,28 @@ public sealed partial class MainWindow
     }
     private async Task EditCurrent()
     {
-        if (busy || configuring || archiveSession == null || CurrentItem() is not { IsDirectory: false, ArchiveIndex: { } index }) return;
+        var item = CurrentItem();
+        if (!SelectionReady || !CanLaunchItem(item)) return;
+        if (archiveSession is not { } session)
+        {
+            try { LaunchExternal(editorCommand, item!.FullPath); }
+            catch (Exception error) { ShowError(error.Message); }
+            return;
+        }
+        uint index = item!.ArchiveIndex!.Value;
         ArchiveEdit? edit = null;
         var exported = await RunOperation("Подготовка к редактированию", job =>
         {
-            var opened = ArchiveEdit.Begin(archiveSession, index, job); edit = opened.Edit; return opened.Result;
+            string work = archiveWorkFolder.Resolve(session.RootPath);
+            var opened = job.OpenWithPasswordRetry(() => ArchiveEdit.Begin(session, index, job, work));
+            edit = opened.Value;
+            return opened.Result;
         }, showSuccess: false);
         if (closing || edit == null || exported?.Succeeded != true) return;
         try
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe")) { UseShellExecute = false };
-            start.ArgumentList.Add(edit.WorkingFile.Path);
-            using var editor = Process.Start(start); // Existing Notepad can reuse another process/tab.
-            var text = new TextBlock { Text = "Сохраните файл в Блокноте и закройте его вкладку, затем нажмите «Сохранить в архив».\n\n" + edit.ItemName + "\n\nРабочая копия и журнал восстановления:\n" + edit.RecoveryPath, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
+            LaunchExternal(editorCommand, edit.WorkingFile.Path);
+            var text = new TextBlock { Text = "Сохраните файл в редакторе и закройте его, затем нажмите «Сохранить в архив».\n\n" + edit.ItemName + "\n\nРабочая копия и журнал восстановления:\n" + edit.RecoveryPath, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 };
             configuring = true;
             ContentDialogResult answer;
             try { answer = await NewDialog("Редактирование файла", text, "Сохранить в архив", "Оставить отдельно").ShowAsync(); }
