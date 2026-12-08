@@ -9,6 +9,7 @@
     <Compile Include="..\..\src\Arkvello.WinUI\Services\TemporaryCopies.cs" Link="TemporaryCopies.cs"/>
     <Compile Include="..\..\src\Arkvello.WinUI\Services\ChecksumFiles.cs" Link="ChecksumFiles.cs"/>
     <Compile Include="..\..\src\Arkvello.WinUI\Services\FileSystemOperations.cs" Link="FileSystemOperations.cs"/>
+    <Compile Include="..\..\src\Arkvello.WinUI\Services\ArchiveClipboard.cs" Link="ArchiveClipboard.cs"/>
     <Content Include="..\..\build\native-bridge\Arkvello.Native.dll;..\..\build\windows-x64\7z.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

@@ -6,6 +6,8 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
@@ -452,6 +454,39 @@ public sealed partial class MainWindow
         await WaitUntilReady();
         record("Copy command copies the selected member out of the open archive",
             File.ReadAllText(Path.Combine(copied, Path.GetFileName(input))) == File.ReadAllText(input) && archiveSession?.RootPath == zip);
+        string clipboardWork = Path.Combine(folder, "clipboard-work");
+        archiveWorkFolder = new(WorkFolderMode.Custom, clipboardWork);
+        var clipboardCatalog = new TemporaryCopies(Path.Combine(folder, "clipboard-catalog"));
+        DataPackage? archiveClipboard = null;
+        UpdateStatus();
+        record("archive allows clipboard copy and keeps cut disabled", ClipboardCopyMenu.IsEnabled && !ClipboardCutMenu.IsEnabled);
+        await CopyArchiveToClipboard(clipboardCatalog, package => archiveClipboard = package);
+        if (Environment.GetEnvironmentVariable("ARKVELLO_VERIFY_ARCHIVE_SHELL_CLIPBOARD") == "1")
+        {
+            await VerifyArchiveShellClipboard(folder, input, clipboardCatalog, record);
+            await OpenArchive(zip, false);
+            list.SelectedItem = entries.Single(e => e.Name == Path.GetFileName(input));
+            UpdateStatus();
+        }
+        await Navigate(folder, false);
+        var clipboardView = archiveClipboard!.GetView();
+        string clipboardDestination = Directory.CreateDirectory(Path.Combine(folder, "clipboard-paste")).FullName;
+        var pasted = await PasteFiles(clipboardView, clipboardDestination);
+        record("archive clipboard package pastes after the source archive closes",
+            pasted?.Succeeded == true && clipboardView.RequestedOperation == DataPackageOperation.Copy &&
+            File.ReadAllText(Path.Combine(clipboardDestination, Path.GetFileName(input))) == File.ReadAllText(input));
+        using (var job = new ArchiveJob(_ => new()))
+        {
+            var clipboardCopy = clipboardCatalog.Read(job).Single();
+            clipboardCatalog.Delete(clipboardCopy);
+            record("deleting the retained clipboard batch leaves the archive and pasted file intact",
+                !Directory.Exists(clipboardCopy.Folder) && File.Exists(zip) &&
+                File.ReadAllText(Path.Combine(clipboardDestination, Path.GetFileName(input))) == File.ReadAllText(input));
+        }
+        archiveWorkFolder = new();
+        await OpenArchive(zip, false);
+        list.SelectedItem = entries.Single(e => e.Name == Path.GetFileName(input));
+        UpdateStatus();
         Invoke(DeleteButton);
         InvokeDialogButton(await WaitForDialog("Удалить из архива?"), "Удалить");
         await WaitUntilReady();
@@ -464,6 +499,58 @@ public sealed partial class MainWindow
         InvokeDialogButton(details, "Закрыть");
         await properties;
     }
+
+    private async Task VerifyArchiveShellClipboard(string folder, string source, TemporaryCopies catalog, Action<string, bool> record)
+    {
+        if (CountClipboardFormats() != 0)
+            throw new InvalidOperationException("The optional Explorer paste check requires an empty clipboard.");
+        uint initial = GetClipboardSequenceNumber();
+        uint published = initial;
+        TemporaryCopy? copy = null;
+        try
+        {
+            await CopyArchiveToClipboard(catalog);
+            published = GetClipboardSequenceNumber();
+            if (published == initial)
+            {
+                record("native OLE clipboard exposes the archive copy as CF_HDROP", false);
+                return;
+            }
+            using (var job = new ArchiveJob(_ => new())) copy = catalog.Read(job).First();
+            Marshal.ThrowExceptionForHR(OleGetClipboard(out var actual));
+            try
+            {
+                record("native OLE clipboard exposes the archive copy as CF_HDROP", published != initial &&
+                    actual != null && ShellFileDrag.ContainsFiles(actual) && await ClipboardUsesCopy(copy));
+            }
+            finally { if (actual != null) Marshal.ReleaseComObject(actual); }
+            await Navigate(folder, false);
+            string destination = Directory.CreateDirectory(Path.Combine(folder, "explorer-clipboard")).FullName;
+            string pasted = Path.Combine(destination, Path.GetFileName(source));
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", throwOnError: true)!)!;
+            try { shell.NameSpace(destination).Self.InvokeVerb("paste"); }
+            finally { Marshal.ReleaseComObject(shell); }
+            for (int i = 0; i < 80 && !File.Exists(pasted); i++) await Task.Delay(50);
+            record("Explorer runs its Paste verb after Arkvello closes the archive",
+                File.Exists(pasted) && File.ReadAllBytes(pasted).SequenceEqual(File.ReadAllBytes(source)));
+        }
+        finally
+        {
+            for (int attempt = 0; copy != null && await ClipboardUsesCopy(copy); ++attempt)
+            {
+                try { Clipboard.Clear(); }
+                catch (COMException) when (attempt < 5) { await Task.Delay(100); }
+                if (attempt == 5) throw new IOException("Explorer did not release the test clipboard.");
+            }
+            if (copy != null && !await ClipboardUsesCopy(copy)) catalog.Delete(copy);
+        }
+    }
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    private static extern int OleGetClipboard([MarshalAs(UnmanagedType.Interface)] out IDataObject? data);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int CountClipboardFormats();
 
     private async Task VerifyShellDrop(string fixture, string destination, Action<string, bool> record)
     {

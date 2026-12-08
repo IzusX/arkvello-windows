@@ -584,7 +584,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 11; }
+uint32_t av_abi() { return 12; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -1225,6 +1225,29 @@ int32_t av_extract(void *sessionValue, void *jobValue, const uint32_t *indices,
     CUIntVector selected;
     for (uint32_t i = 0; i < count; ++i) {
       if (indices[i] >= itemCount || (i && indices[i] <= indices[i - 1])) return E_INVALIDARG;
+      if (!test && (flags & 8)) {
+        RINOK(job.check())
+        const UInt32 index = indices[i];
+        auto *archive = session.link.GetArchive();
+        bool alternate = false;
+        RINOK(Archive_IsItem_AltStream(archive, index, alternate))
+        if (alternate) return E_NOTIMPL;
+        for (PROPID id : { kpidSymLink, kpidHardLink }) {
+          NWindows::NCOM::CPropVariant link;
+          RINOK(archive->GetProperty(index, id, &link))
+          if (link.vt != VT_EMPTY) return E_NOTIMPL;
+        }
+        UInt64 attributes = Number(archive, index, kpidAttrib);
+        UInt64 unixMode = Number(archive, index, kpidPosixAttrib);
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) || (unixMode & 0170000u) == 0120000u ||
+            ((attributes >> 16) & 0170000u) == 0120000u) return E_NOTIMPL;
+        if (arc->GetRawProps) {
+          const void *data;
+          UInt32 size = 0, type;
+          if (arc->GetRawProps->GetRawProp(index, kpidNtReparse, &data, &size, &type) == S_OK && size)
+            return E_NOTIMPL;
+        }
+      }
       if (test && (flags & 4)) {
         NWindows::NCOM::CPropVariant encrypted;
         RINOK(session.link.GetArchive()->GetProperty(indices[i], kpidEncrypted, &encrypted))

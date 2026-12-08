@@ -66,11 +66,12 @@ public sealed partial class MainWindow
             extract.IsEnabled = test.IsEnabled = CanExtractOrTest;
             add.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
             refresh.IsEnabled = columnsMenu.IsEnabled = ready; properties.IsEnabled = CanShowProperties;
-            copy.IsEnabled = cut.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
+            copy.IsEnabled = CanCopyToClipboard;
+            cut.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
             hashes.IsEnabled = CanCalculateHashes;
             createChecksum.IsEnabled = CreateChecksumFileMenu.IsEnabled;
             verifyChecksum.IsEnabled = VerifyChecksumFileMenu.IsEnabled;
-            delete.IsEnabled = copy.IsEnabled || CanDeleteArchiveItems;
+            delete.IsEnabled = cut.IsEnabled || CanDeleteArchiveItems;
             rename.IsEnabled = FilesystemReady && item != null; paste.IsEnabled = folder.IsEnabled = FilesystemReady;
         };
         AutomationProperties.SetHelpText(list, pane.MarkMode

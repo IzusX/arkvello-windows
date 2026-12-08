@@ -26,7 +26,7 @@ public static class FileSystemOperations
     {
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.') || name.EndsWith(' '))
             throw new ArgumentException("Введите имя без символов \\ / : * ? \" < > |, точки или пробела в конце.");
-        string stem = name.Split('.')[0].ToUpperInvariant();
+        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
         if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
             (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && "123456789¹²³".Contains(stem[3])))
             throw new ArgumentException("Это имя зарезервировано Windows. Выберите другое имя.");

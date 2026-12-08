@@ -33,7 +33,7 @@ public enum ArchiveExtractPath : uint { Full, Current, Flat, Absolute }
 public enum ArchiveOverwrite : uint { Ask, Replace, Skip, RenameIncoming, RenameExisting }
 public sealed record ArchiveExtractSettings(ArchiveExtractPath PathMode = ArchiveExtractPath.Full,
     ArchiveOverwrite Overwrite = ArchiveOverwrite.Ask, bool Permissions = false, bool Streams = true,
-    string RelativePrefix = "");
+    string RelativePrefix = "", bool RegularFilesOnly = false);
 
 // The delegate and callback state live as long as the job. Callbacks are
 // synchronous on native workers and may not throw across the C ABI.
@@ -221,7 +221,8 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
     {
         uint[] selected = indices.Distinct().Order().ToArray();
         if (selected.Length == 0) throw new ArgumentException("An explicit item selection is required.", nameof(indices));
-        uint flags = (settings.Permissions ? 1u : 0) | (settings.Streams ? 2u : 0) | (encryptedOnly ? 4u : 0);
+        uint flags = (settings.Permissions ? 1u : 0) | (settings.Streams ? 2u : 0) | (encryptedOnly ? 4u : 0) |
+            (settings.RegularFilesOnly ? 8u : 0);
         int result = NativeApi.av_extract(this, job, selected, (uint)selected.Length, destination, test ? 1 : 0,
             (uint)settings.PathMode, (uint)settings.Overwrite, flags, settings.RelativePrefix);
         return new(result, job.Issues);
@@ -269,7 +270,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 11;
+    internal const uint Abi = 12;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);

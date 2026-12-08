@@ -80,6 +80,11 @@ public sealed partial class MainWindow
                     var confirm = NewDialog("Удалить временную копию?", message, "Удалить", "Отмена");
                     confirm.DefaultButton = ContentDialogButton.Close;
                     if (await confirm.ShowAsync() != ContentDialogResult.Primary) continue;
+                    if (!closing && await ClipboardUsesCopy(requested))
+                    {
+                        ShowError("Эти файлы ещё в буфере обмена. Замените содержимое буфера перед удалением.");
+                        return;
+                    }
                 }
                 finally { configuring = false; UpdateStatus(); }
                 if (closing) return;
@@ -92,6 +97,7 @@ public sealed partial class MainWindow
                 if (deleted?.Succeeded != true) return;
             }
         }
+        catch (Exception error) { if (!closing) ShowError(error.Message); }
         finally
         {
             if (closing) Close();

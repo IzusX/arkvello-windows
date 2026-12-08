@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <wchar.h>
-// ABI 11. All strings are UTF-16, borrowed only until the callback returns.
+// ABI 12. All strings are UTF-16, borrowed only until the callback returns.
 // Functions run synchronously on the caller's worker. A session is single-owner,
 // non-reentrant; cancel/pause are the only concurrent calls. Never close in use.
 struct AvEvent {
@@ -48,6 +48,7 @@ AV_API uint64_t av_bench_memory(uint32_t threads, uint64_t dictionary, int total
 // size1=bytes/s, size2=rating, time1=rating per usage, completed=CPU percent).
 AV_API int32_t av_bench(void *job, uint32_t threads, uint64_t dictionary,
   uint32_t milliseconds, int total);
+// Extract flag 8 restricts output to ordinary files and directories.
 AV_API int32_t av_extract(void *session, void *job, const uint32_t *indices,
   uint32_t count, const wchar_t *destination, int test, uint32_t pathMode,
   uint32_t overwriteMode, uint32_t flags, const wchar_t *relativePrefix);

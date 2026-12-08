@@ -209,9 +209,15 @@ by Arkvello, including copies in custom work folders. It opens their folders
 and confirms deletion of an individual copy. Active handoffs, open files and
 directories with extra contents are protected. Pre-existing, untracked work
 folders and separate original-archive backups are outside this catalog.
-Archive clipboard and drag export, remaining upstream settings and the
-localization, accessibility and display review are open. See the stage 1
-inventory for the full capability list.
+Archive clipboard copy stages selected ordinary files and folders in the
+configured work folder and publishes the top-level paths to Windows as a copy.
+The files remain available after navigating away, and the temporary-copy
+browser protects a batch still referenced by the clipboard. Archives with
+ambiguous Windows names, links or alternate streams require explicit
+extraction for those selections.
+Archive drag export, remaining upstream settings and the localization,
+accessibility and display review are open. See the stage 1 inventory for the
+full capability list.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

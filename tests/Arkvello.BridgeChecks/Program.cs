@@ -89,6 +89,38 @@ void CheckArchiveWriting()
         var entries = archive.ReadEntries();
         uint inner = entries.Single(e => e.Path.EndsWith("inner.txt")).Index;
         uint top = entries.Single(e => e.Path == Path.GetFileName(member)).Index;
+        var catalog = new TemporaryCopies(Path.Combine(output, "clipboard-catalog"));
+        var clipboard = new ArchiveTemporaryFile("clipboard", Path.Combine(output, "clipboard-files"));
+        var clipboardTree = ArchiveClipboard.Describe(entries, "", job);
+        using (catalog.TrackClipboard(clipboard.DirectoryPath, clipboardTree, "test archive", request.Destination))
+        {
+            var staged = archive.ExtractInteractive(entries.Select(e => e.Index).ToArray(), clipboard.DirectoryPath, job,
+                test: false, new(Streams: false, RegularFilesOnly: true));
+            Check("clipboard staging retains Unicode names and provides only top-level files and folders",
+                staged.Succeeded && ArchiveClipboard.RootItems(clipboard.DirectoryPath, clipboardTree)
+                    .Select(Path.GetFileName).Order(StringComparer.Ordinal)
+                    .SequenceEqual(new[] { Path.GetFileName(member), "папка" }.Order(StringComparer.Ordinal)));
+            ArchiveClipboard.Verify(clipboard.DirectoryPath, clipboardTree, job);
+        }
+        var savedCopy = catalog.Read(job).Single();
+        string unrelated = Path.Combine(clipboard.DirectoryPath, "outside.txt");
+        File.WriteAllText(unrelated, "outside the tracked selection");
+        bool cleanupRefused = false;
+        try { catalog.Delete(savedCopy); }
+        catch (IOException) { cleanupRefused = true; }
+        Check("clipboard cleanup protects the original tree when the staging folder contains an extra file",
+            cleanupRefused && File.Exists(unrelated) && File.Exists(Path.Combine(clipboard.DirectoryPath, Path.GetFileName(member))));
+        File.Delete(unrelated);
+        catalog.Delete(savedCopy);
+        Check("clipboard cleanup deletes only the recorded batch", !Directory.Exists(clipboard.DirectoryPath) &&
+            catalog.Read(job).Length == 0 && File.Exists(request.Destination));
+        var nestedItems = ArchiveClipboard.Describe(entries.Where(e => e.Index == inner), "папка/", job);
+        string fromSubfolder = Path.Combine(output, "clipboard-subfolder");
+        Check("clipboard extraction in a subfolder drops only the current prefix",
+            archive.ExtractInteractive([inner], fromSubfolder, job, test: false,
+                new(ArchiveExtractPath.Current, Streams: false, RelativePrefix: "папка", RegularFilesOnly: true)).Succeeded &&
+            nestedItems.Single().RelativePath == "inner.txt" &&
+            File.ReadAllText(ArchiveClipboard.RootItems(fromSubfolder, nestedItems).Single()) == "nested folder");
         var single = archive.CalculateHashes([top], "SHA256", job);
         Check($"archive-member stream SHA256 matches the exact Unicode source (0x{single.Result.HResult:X8})",
             single.Result.Succeeded && single.Summary is { Files: 1, Folders: 0 } hash &&
@@ -187,6 +219,15 @@ void CheckArchiveWriting()
         var hashed = encrypted.CalculateHashes(indices, "CRC32", hashJob);
         Check($"{name} retries encrypted member hashing and publishes one complete digest",
             hashed.Result.Succeeded && hashed.Summary?.Digests.Count == 1 && hashPasswords == 2);
+        string clipboardFolder = Path.Combine(output, name + "-clipboard");
+        int clipboardPasswords = 0;
+        using var clipboardJob = new ArchiveJob(e => e.Kind == ArchiveEventKind.Password
+            ? new(0, ++clipboardPasswords == 1 ? "wrong" : "Fixture-Stage5") : new());
+        var staging = encrypted.ExtractInteractive(indices, clipboardFolder, clipboardJob, test: false,
+            new(Streams: false, RegularFilesOnly: true));
+        Check($"{name} stages clipboard files after retrying the password",
+            staging.Succeeded && clipboardPasswords == 2 &&
+            File.ReadAllBytes(Path.Combine(clipboardFolder, Path.GetFileName(member))).SequenceEqual(File.ReadAllBytes(member)));
     }
     using (var job = new ArchiveJob(_ => new()))
         Check("create encrypted headers in 7z", ArchiveWriting.Run(request with
@@ -766,6 +807,11 @@ void CheckTemporaryCopies()
     string work = Path.Combine(root, "временные копии");
     var catalog = new TemporaryCopies(catalogPath);
     using var job = new ArchiveJob(_ => new());
+    var file = new ArchiveEntry(0, "One.txt", false, 1, 1, null);
+    bool collision = false;
+    try { ArchiveClipboard.Describe([file, file with { Index = 1, Path = "one.txt" }], "", job); }
+    catch (InvalidDataException) { collision = true; }
+    Check("case-insensitive duplicate archive leaves cannot overwrite one another in clipboard staging", collision);
     var copy = new ArchiveTemporaryFile("запись.txt", work);
     File.WriteAllText(copy.Path, "working copy");
     string journal = Path.Combine(copy.DirectoryPath, "recovery.json");

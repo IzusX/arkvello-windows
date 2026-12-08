@@ -30,7 +30,8 @@ public sealed partial class MainWindow
         AddToArchiveButton.IsEnabled = AddToArchiveMenu.IsEnabled = selected;
         CopyToButton.IsEnabled = CopyToMenu.IsEnabled = selected ||
             (SelectionReady && archiveSession != null && (list.SelectedItems.Count > 0 || CurrentItem() != null));
-        ClipboardCopyMenu.IsEnabled = ClipboardCutMenu.IsEnabled = selected;
+        ClipboardCopyMenu.IsEnabled = CanCopyToClipboard;
+        ClipboardCutMenu.IsEnabled = selected;
         MoveToButton.IsEnabled = MoveToMenu.IsEnabled = selected;
         DeleteButton.IsEnabled = DeleteMenu.IsEnabled = selected || CanDeleteArchiveItems;
         RenameMenu.IsEnabled = FilesystemReady && CurrentItem() != null;
@@ -252,6 +253,11 @@ public sealed partial class MainWindow
     }
     private async Task CopyToClipboard(bool cut)
     {
+        if (archiveSession != null)
+        {
+            if (!cut && CopyCatalog is { } catalog) await CopyArchiveToClipboard(catalog);
+            return;
+        }
         if (!FilesystemReady) return;
         var selected = OperatedFiles().Select(f => f.FullPath).ToArray(); if (selected.Length == 0) return;
         configuring = true; UpdateStatus();
@@ -300,10 +306,12 @@ public sealed partial class MainWindow
         {
             if (!e.Handled && e.Key == VirtualKey.Delete && CanDeleteArchiveItems && ReferenceEquals(target, list))
             { e.Handled = true; await DeleteArchiveItems(); return; }
-            if (e.Handled || !FilesystemReady || !ReferenceEquals(target, list)) return;
+            if (e.Handled || !SelectionReady || !ReferenceEquals(target, list)) return;
             bool ctrl = KeyDown(VirtualKey.Control), shift = KeyDown(VirtualKey.Shift);
-            if (ctrl && e.Key == VirtualKey.C || ctrl && e.Key == VirtualKey.Insert) { e.Handled = true; await CopyToClipboard(false); }
-            else if (ctrl && e.Key == VirtualKey.X || shift && e.Key == VirtualKey.Delete) { e.Handled = true; if (shift && e.Key == VirtualKey.Delete) await DeleteFiles(false); else await CopyToClipboard(true); }
+            if (ctrl && e.Key is VirtualKey.C or VirtualKey.Insert && CanCopyToClipboard)
+            { e.Handled = true; await CopyToClipboard(false); return; }
+            if (!FilesystemReady) return;
+            if (ctrl && e.Key == VirtualKey.X || shift && e.Key == VirtualKey.Delete) { e.Handled = true; if (shift && e.Key == VirtualKey.Delete) await DeleteFiles(false); else await CopyToClipboard(true); }
             else if (ctrl && e.Key == VirtualKey.V || shift && e.Key == VirtualKey.Insert) { e.Handled = true; OnPaste(this, e); }
             else if (e.Key == VirtualKey.F2) { e.Handled = true; BeginRename(); }
             else if (e.Key == VirtualKey.F5 && !ctrl && !KeyDown(VirtualKey.Menu)) { e.Handled = true; await TransferDialog(false, shift); }
