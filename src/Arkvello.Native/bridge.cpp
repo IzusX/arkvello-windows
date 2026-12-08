@@ -569,7 +569,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 9; }
+uint32_t av_abi() { return 10; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -1309,6 +1309,57 @@ int32_t av_fs_transfer(void *value, const wchar_t * const *paths, uint32_t count
     auto *spec = new FileCopyCallback(job);
     CMyComPtr<IFolderOperationsExtractCallback> callback = spec;
     return NFsFolder::CopyFileSystemItems(sources, target, move != 0, callback);
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
+}
+
+int32_t av_fs_create_link(const wchar_t *path, const wchar_t *target, uint32_t type) {
+  if (!path || !*path || !target || !*target || type > 4) return E_INVALIDARG;
+  using namespace NWindows::NFile;
+  try {
+    if (type == 0) {
+      if (NDir::MyCreateHardLink(path, target)) return S_OK;
+    } else if (type <= 2) {
+      const DWORD directory = type == 2 ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0;
+      if (CreateSymbolicLinkW(path, target, directory | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) ||
+          (GetLastError() == ERROR_INVALID_PARAMETER && CreateSymbolicLinkW(path, target, directory)))
+        return S_OK;
+    } else {
+      CByteBuffer buffer;
+      FillLinkData(buffer, target, type == 4, type == 4);
+      if (buffer.Size() == 0) return E_INVALIDARG;
+      CReparseAttr attr;
+      if (!attr.Parse(buffer, buffer.Size())) return E_INVALIDARG;
+      // The caller supplies a new path in its private staging directory.
+      if (NIO::SetReparseData(path, type == 3, buffer, (DWORD)buffer.Size())) return S_OK;
+    }
+    const DWORD error = GetLastError();
+    return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
+}
+
+int32_t av_fs_rename_stream(const wchar_t *path, const wchar_t *name) {
+  if (!path || !*path || !name || !*name || wcschr(name, L':') ||
+      wcschr(name, L'\\') || wcschr(name, L'/')) return E_INVALIDARG;
+  try {
+    NWindows::NFile::NIO::CInFile source;
+    if (!source.Open_for_FileRenameInformation(path)) return HRESULT_FROM_WIN32(GetLastError());
+    // Same NT FileRenameInformation convention used by AltStreamsFolder:
+    // a colon-prefixed filename renames only the stream of the opened file.
+    struct RenameInfo {
+      BOOLEAN replace;
+      HANDLE root;
+      ULONG nameLength;
+      WCHAR name[1];
+    };
+    UString target(L":");
+    target += name;
+    const ULONG length = (ULONG)(target.Len() * sizeof(wchar_t));
+    CByteBuffer buffer(sizeof(RenameInfo) + length);
+    auto *info = reinterpret_cast<RenameInfo *>(static_cast<Byte *>(buffer));
+    memset(info, 0, sizeof(RenameInfo));
+    info->nameLength = length;
+    memcpy(info->name, target.Ptr(), length);
+    return HRESULT_FROM_WIN32(source.Call_NtSetInformationFile_return_WinError(info, (ULONG)buffer.Size(), Z7_WIN_FileRenameInformation));
   } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
 }
 

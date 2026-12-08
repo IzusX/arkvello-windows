@@ -18,10 +18,12 @@ Favorites saves ten disk or archive locations, including nested archive folders.
 
 Work-folder policy and external viewer, editor and Diff are integrated. The Release build passed 31 preference checks and 110 WinUI command checks on Windows 11, including the custom scratch path, launch arguments and viewer cleanup. Split and Combine passed the UI round trip and 70 filesystem checks, including byte identity, missing parts, conflicts and cancellation. In 169 native checks, archive-member hashing matched all ten source-tree digests and retried passwords on encrypted ZIP and 7z. The latest WinUI suite matched the same SHA-256 inside and outside ZIP. Eight disposable fixture directories were cleaned with reports retained.
 
+Commit `0fd008a` is on the Windows working branch. The current portable x64 build compiled without warnings. Windows 11 passed 169 native, 84 filesystem and 113 client command checks. Earlier checks of the same settings and navigation paths passed 31 preference and 34 navigation cases. NTFS fixtures covered hard links, file and directory symlinks, junctions, WSL reparse-point creation, and named-stream listing, creation, rename, export and deletion. The WinUI checks verified hard-link creation and the renamed stream's bytes.
+
 # Rejected approaches
 
 The Win32 restyle exposed legacy layout and input constraints. The agreed client uses WinUI with the existing native services. Windows 10 VM validation is deferred until the final build.
 
 # Next step
 
-Continue stage 6 with link and alternate-stream operations.
+Build and verify a browser for Arkvello's temporary files and retained recovery copies.

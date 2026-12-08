@@ -66,6 +66,75 @@ void VerifyVolumes()
     }
 }
 string Folder(string name) => Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+void VerifyFileMetadata()
+{
+    string parent = Folder("links-and-streams");
+    string target = Path.Combine(parent, "файл Ω.txt");
+    string link = Path.Combine(parent, "hard.txt");
+    File.WriteAllText(target, "file contents");
+    FileLinks.Create(link, target, FileLinkKind.Hard);
+    File.WriteAllText(link, "shared bytes");
+    Check("hard link shares writes with its exact Unicode target", File.ReadAllText(target) == "shared bytes");
+    try { FileLinks.Create(target, link, FileLinkKind.Hard); Check("existing file never changes into a link", false); }
+    catch (IOException) { Check("existing file never changes into a link", File.ReadAllText(target) == "shared bytes"); }
+
+    string folder = Directory.CreateDirectory(Path.Combine(parent, "папка Ω")).FullName;
+    string junction = Path.Combine(parent, "junction");
+    File.WriteAllText(Path.Combine(folder, "child.txt"), "via junction");
+    FileLinks.Create(junction, folder, FileLinkKind.Junction);
+    Check("junction opens the intended folder and publishes without staging artifacts",
+        File.ReadAllText(Path.Combine(junction, "child.txt")) == "via junction" &&
+        new DirectoryInfo(junction).LinkTarget != null && !Directory.EnumerateDirectories(parent, ".arkvello-*").Any());
+    Directory.Delete(junction);
+    Check("removing the junction leaves its original target", File.Exists(Path.Combine(folder, "child.txt")));
+    foreach (var (kind, destination, linkTarget) in new[]
+    {
+        (FileLinkKind.SymbolicFile, "symbolic-file", Path.GetFileName(target)),
+        (FileLinkKind.SymbolicFolder, "symbolic-folder", Path.GetFileName(folder)),
+        (FileLinkKind.Wsl, "wsl-link", "relative/path")
+    })
+    {
+        string path = Path.Combine(parent, destination);
+        try { FileLinks.Create(path, linkTarget, kind); }
+        catch (Exception error) when ((error.HResult & 0xFFFF) is 5 or 50 or 1314)
+        {
+            Check($"{kind} reports unavailable Windows permission and removes staging (0x{error.HResult:X8})",
+                !Directory.EnumerateDirectories(parent, ".arkvello-*").Any());
+            continue;
+        }
+        Check($"{kind} creates and publishes the requested reparse point",
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 &&
+            (kind == FileLinkKind.Wsl || File.ReadAllText(kind == FileLinkKind.SymbolicFile ? path : Path.Combine(path, "child.txt")) ==
+                (kind == FileLinkKind.SymbolicFile ? "shared bytes" : "via junction")));
+        if (kind == FileLinkKind.SymbolicFolder) Directory.Delete(path);
+        else File.Delete(path);
+    }
+
+    string streamData = Path.Combine(parent, "поток Ω.txt");
+    string exported = Path.Combine(parent, "exported.txt");
+    File.WriteAllText(streamData, "alternate bytes");
+    using var job = new ArchiveJob(_ => new());
+    Check("unnamed default data stream stays out of the named stream listing", AlternateStreams.Read(target, job).Length == 0);
+    AlternateStreams.Create(target, "комментарий", streamData, job);
+    AlternateStreams.Create(target, "пустой", null, job);
+    AlternateStreams.Create(folder, "folder-note", streamData, job);
+    Check("enumeration reports Unicode named streams on files and directories",
+        AlternateStreams.Read(target, job).Any(stream => stream is { Name: "комментарий", Size: 15 }) &&
+        AlternateStreams.Read(target, job).Any(stream => stream is { Name: "пустой", Size: 0 }) &&
+        AlternateStreams.Read(folder, job).Single() is { Name: "folder-note", Size: 15 });
+    AlternateStreams.Export(target, "комментарий", exported, job);
+    Check("export reads exact stream bytes without changing base file", File.ReadAllText(exported) == "alternate bytes" &&
+        File.ReadAllText(target) == "shared bytes");
+    Reject("stream export never overwrites an existing file", () => AlternateStreams.Export(target, "комментарий", exported, job));
+    AlternateStreams.Rename(target, "комментарий", " новое Ω");
+    Check("renaming a stream preserves its exact bytes and base file", File.ReadAllText(target + ": новое Ω") == "alternate bytes" &&
+        AlternateStreams.Read(target, job).Any(stream => stream.Name == " новое Ω") && File.ReadAllText(target) == "shared bytes");
+    Reject("unnamed stream cannot be selected for deletion", () => AlternateStreams.Delete(target, ""));
+    AlternateStreams.Delete(target, " новое Ω");
+    Check("deletion affects only the named alternate stream",
+        AlternateStreams.Read(target, job).Single().Name == "пустой" && File.ReadAllText(target) == "shared bytes");
+}
+
 ArchiveResult Transfer(string[] paths, string target, bool move = false, int answer = 2)
 {
     using var job = new ArchiveJob(e => e.Kind == ArchiveEventKind.Overwrite ? new(answer) : new());
@@ -82,6 +151,7 @@ File.WriteAllText(Path.Combine(child, "inner.txt"), "inside");
 Check("create exact Unicode file and folder", File.Exists(text) && Directory.Exists(child));
 VerifyHashes();
 VerifyVolumes();
+VerifyFileMetadata();
 Reject("create file never truncates existing data", () => FileSystemOperations.Create(input, "точный [1].txt", false));
 Reject("create existing folder reports conflict", () => FileSystemOperations.Create(input, "папка", true));
 string renamed = FileSystemOperations.Rename(text, "новое Ω.txt");

@@ -86,6 +86,8 @@
         <MenuFlyoutItem x:Name="CompareFileMenu" Text="Сравнить файлы…" Click="OnCompare"/>
         <MenuFlyoutItem x:Name="SplitFileMenu" Text="Разбить файл…" Click="OnSplitFile"/>
         <MenuFlyoutItem x:Name="CombineFileMenu" Text="Объединить части…" Click="OnCombineFile"/>
+        <MenuFlyoutItem x:Name="FileLinkMenu" Text="Создать ссылку…" Click="OnFileLink"/>
+        <MenuFlyoutItem x:Name="AlternateStreamsMenu" Text="Потоки NTFS…" Click="OnAlternateStreams"/>
         <MenuFlyoutSeparator/>
         <MenuFlyoutItem x:Name="NewFolderMenu" Text="Создать папку…" KeyboardAcceleratorTextOverride="F7" Click="OnNewFolder"/>
         <MenuFlyoutItem x:Name="NewFileMenu" Text="Создать файл…" KeyboardAcceleratorTextOverride="Ctrl+N" Click="OnNewFile"/>

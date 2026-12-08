@@ -8,17 +8,15 @@ namespace Arkvello;
 
 public sealed partial class MainWindow
 {
-    private FileEntry? FileForVolumes()
-    {
-        if (!FilesystemReady) return null;
-        var item = list.SelectedItems.Count switch
+    private FileEntry? SingleFilesystemItem() => !FilesystemReady ? null :
+        list.SelectedItems.Count switch
         {
             0 => CurrentItem(),
             1 => list.SelectedItems[0] as FileEntry,
             _ => null
         };
-        return item is { IsDirectory: false } ? item : null;
-    }
+
+    private FileEntry? FileForVolumes() => SingleFilesystemItem() is { IsDirectory: false } item ? item : null;
 
     private async void OnSplitFile(object sender, RoutedEventArgs e) => await RunFileVolumes(split: true);
     private async void OnCombineFile(object sender, RoutedEventArgs e) => await RunFileVolumes(split: false);

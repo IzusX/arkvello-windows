@@ -196,8 +196,15 @@ directory; multi-volume publication stages beside the destination.
 Split and Combine operate on ordinary files with selectable part sizes,
 numbered or lettered input parts, conflict handling and cancellation. The
 Windows 11 dialog round trip reconstructed the exact source bytes.
-Links, alternate streams, temporary file management, remaining upstream
-settings and the full localization, accessibility and display review are open.
+Link creation supports hard links, file and directory symlinks, junctions and
+WSL links on supported filesystems. The NTFS streams dialog lists named data
+streams and supports creation, rename, export and deletion with confirmation.
+Windows 11 verified all five link types, named streams on files and folders,
+and in-place rename while retaining the base file's bytes. Retargeting existing
+links and the remaining stream actions are open.
+Temporary file management, archive clipboard and drag export, remaining
+upstream settings and the localization, accessibility and display review are
+open. See the stage 1 inventory for the full capability list.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

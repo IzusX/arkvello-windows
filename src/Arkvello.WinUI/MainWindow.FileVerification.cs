@@ -315,6 +315,36 @@ public sealed partial class MainWindow
         await Navigate(folder, false);
         list.SelectedItem = entries.Single(e => e.FullPath == input);
         UpdateStatus();
+        var linkCommand = ShowFileLink();
+        var linkDialog = await WaitForDialog("Создать ссылку");
+        string linkPath = Path.Combine(folder, "жёсткая ссылка.txt");
+        FindControls<TextBox>(linkDialog).Single(c => Equals(c.Header, "Путь новой ссылки")).Text = linkPath;
+        InvokeDialogButton(linkDialog, "Создать");
+        await linkCommand;
+        record("link dialog creates a hard link with the requested Unicode path", File.Exists(linkPath) &&
+            File.ReadAllText(linkPath) == File.ReadAllText(input));
+
+        File.WriteAllText(input + ":метка", "note");
+        list.SelectedItem = entries.Single(e => e.FullPath == input);
+        UpdateStatus();
+        var streamsCommand = ShowAlternateStreams();
+        var streamsDialog = await WaitForDialog("Потоки NTFS");
+        var streamList = FindControls<ListView>(streamsDialog).Single();
+        record("NTFS dialog lists just the named stream and its size",
+            streamList.Items.Count == 1 && streamList.Items[0] is AlternateStream { Name: "метка", Size: 4 });
+        streamList.SelectedIndex = 0;
+        InvokeDialogButton(streamsDialog, "Переименовать…");
+        var renameStream = await WaitForDialog("Переименовать поток");
+        FindControls<TextBox>(renameStream).Single(c => Equals(c.Header, "Новое имя потока")).Text = "метка Ω";
+        InvokeDialogButton(renameStream, "Переименовать");
+        streamsDialog = await WaitForDialog("Потоки NTFS");
+        record("NTFS dialog reloads the renamed stream with its original bytes",
+            FindControls<ListView>(streamsDialog).Single().Items[0] is AlternateStream { Name: "метка Ω", Size: 4 } &&
+            File.ReadAllText(input + ":метка Ω") == "note");
+        InvokeDialogButton(streamsDialog, "Закрыть");
+        await streamsCommand;
+        list.SelectedItem = entries.Single(e => e.FullPath == input);
+        UpdateStatus();
         record("volume commands are available for one disk file", SplitFileMenu.IsEnabled && CombineFileMenu.IsEnabled);
         var splitting = RunFileVolumes(split: true);
         var split = await WaitForDialog("Разбить файл");

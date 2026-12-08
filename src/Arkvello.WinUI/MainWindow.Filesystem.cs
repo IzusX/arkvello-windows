@@ -37,6 +37,8 @@ public sealed partial class MainWindow
         ViewFileMenu.IsEnabled = EditFileMenu.IsEnabled = SelectionReady && CanLaunchItem(CurrentItem());
         CompareFileMenu.IsEnabled = ComparePaths() != null;
         SplitFileMenu.IsEnabled = CombineFileMenu.IsEnabled = FileForVolumes() != null;
+        FileLinkMenu.IsEnabled = SingleFilesystemItem() != null;
+        AlternateStreamsMenu.IsEnabled = FileLinkMenu.IsEnabled;
         PropertiesMenu.IsEnabled = CanShowProperties;
         HashesMenu.IsEnabled = CanCalculateHashes;
         NewFolderMenu.IsEnabled = NewFileMenu.IsEnabled = PasteMenu.IsEnabled = FilesystemReady;

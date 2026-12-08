@@ -266,7 +266,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 9;
+    internal const uint Abi = 10;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -310,6 +310,10 @@ internal static class NativeApi
         [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, uint count, string method);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_hash_members(NativeArchive session, ArchiveJob job, uint[] indices, uint count, string method);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_fs_create_link(string path, string target, uint type);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_fs_rename_stream(string path, string name);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     internal static extern ulong av_bench_memory(uint threads, ulong dictionary, int total);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
