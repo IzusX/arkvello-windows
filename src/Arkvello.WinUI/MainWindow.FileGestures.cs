@@ -63,17 +63,70 @@ public sealed partial class MainWindow
 
     private async void StartFileDrag(PanelState pane, FileEntry[] files)
     {
-        if (shellDrag == null || fileDragInProgress || !FilesystemReady || pane != activePanel) return;
+        if (shellDrag == null || fileDragInProgress || !SelectionReady || pane != activePanel) return;
         fileDragInProgress = true;
         try
         {
-            var data = ShellFileDrag.CreateData(pane.Directory, files.Select(item => item.FullPath).ToArray());
-            try { shellDrag.Start(data); }
-            finally { Marshal.ReleaseComObject(data); }
+            if (pane.ArchiveSession is { } session && CopyCatalog is { } catalog)
+                await DragArchiveSelection(session, pane.ArchivePrefix, files, catalog);
+            else if (FilesystemReady)
+            {
+                var data = ShellFileDrag.CreateData(pane.Directory, files.Select(item => item.FullPath).ToArray());
+                try { shellDrag.Start(data); }
+                finally { Marshal.ReleaseComObject(data); }
+            }
         }
         catch (COMException error) { ShowError("Не удалось перетащить файлы: " + error.Message); }
         finally { fileDragInProgress = false; }
         await RefreshAfterDrop();
+    }
+
+    private async Task DragArchiveSelection(ArchiveSession session, string prefix, FileEntry[] files, TemporaryCopies catalog,
+        Action<System.Runtime.InteropServices.ComTypes.IDataObject>? verify = null)
+    {
+        if (verify == null && (!ShellFileDrag.PrimaryButtonDown || ShellFileDrag.EscapeDown)) return;
+        uint[] indices = ArchiveIndices(files);
+        if (indices.Length == 0) return;
+        var batch = new ArchiveTransferBatch();
+        bool released = false;
+        var buttons = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        buttons.Tick += (_, _) =>
+        {
+            if (ShellFileDrag.PrimaryButtonDown && !ShellFileDrag.EscapeDown) return;
+            released = true;
+            if (activeJob != null) CancelOperation();
+            buttons.Stop();
+        };
+        try
+        {
+            if (verify == null) buttons.Start();
+            string label = files.Length == 1 ? files[0].Name : $"Элементов: {files.Length:N0}";
+            var result = await RunOperation("Подготовка перетаскивания. Удерживайте кнопку мыши", job =>
+                batch.Prepare(session, indices, prefix, archiveWorkFolder.Resolve(session.RootPath), catalog, label, job, drag: true),
+                showSuccess: false, showResult: false, delayProgress: true);
+            buttons.Stop();
+            if (closing || released || result?.Cancelled == true) return;
+            if (result?.Succeeded != true)
+            {
+                if (result != null)
+                    ShowError(result.Issues.Count > 0 ? string.Join("\n", result.Issues.Select(IssueText)) :
+                        $"Не удалось подготовить файлы для перетаскивания (0x{result.HResult:X8}).");
+                return;
+            }
+            var data = ShellFileDrag.CreateData(batch.Folder!, batch.Items);
+            try
+            {
+                ShellFileDrag.RequireSynchronousDrop(data);
+                if (verify != null) verify(data);
+                else shellDrag!.Start(data, copyOnly: true);
+            }
+            finally { Marshal.ReleaseComObject(data); }
+        }
+        finally
+        {
+            buttons.Stop();
+            FinishArchiveTransfer(batch, preserve: false);
+        }
     }
 
     private void ConfigureFileGestures(PanelState pane, ListViewBase target, Grid layout)
@@ -204,7 +257,9 @@ public sealed partial class MainWindow
             start = point.Position;
             if (!gutter && row != null)
             {
-                if (shellDrag == null || !FilesystemReady || target.ItemFromContainer(row) is not FileEntry file) return;
+                if (shellDrag == null || fileDragInProgress ||
+                    (!FilesystemReady && (pane.ArchiveSession == null || CopyCatalog == null)) ||
+                    target.ItemFromContainer(row) is not FileEntry file) return;
                 dragged = target.SelectedItems.Contains(file) ? target.SelectedItems.Cast<FileEntry>().ToArray() : [file];
                 pressedRow = row;
                 pointer = e.Pointer;

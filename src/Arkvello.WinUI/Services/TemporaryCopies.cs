@@ -4,12 +4,12 @@ using System.Text.Json.Serialization;
 namespace Arkvello.Services;
 
 internal sealed record TemporaryCopy(Guid Id, string Path, string Name, string Source, bool Recovery, DateTimeOffset Created,
-    ClipboardItem[]? ClipboardTree = null)
+    ClipboardItem[]? ClipboardTree = null, bool Drag = false)
 {
     [JsonIgnore]
     public string Folder => ClipboardTree == null ? System.IO.Path.GetDirectoryName(Path)! : Path;
     public override string ToString() =>
-        $"{Name} · {(ClipboardTree != null ? "Буфер обмена" : Recovery ? "Восстановление" : "Просмотр")} · {Created.ToLocalTime():g}";
+        $"{Name} · {(Drag ? "Перетаскивание" : ClipboardTree != null ? "Буфер обмена" : Recovery ? "Восстановление" : "Просмотр")} · {Created.ToLocalTime():g}";
 }
 
 internal sealed class TemporaryCopies(string catalog)
@@ -17,8 +17,8 @@ internal sealed class TemporaryCopies(string catalog)
     public IDisposable Track(ArchiveTemporaryFile file, string name, string source, bool recovery) =>
         Track(new(Guid.ParseExact(Path.GetFileName(file.DirectoryPath), "N"), file.Path, name, source, recovery, DateTimeOffset.UtcNow));
 
-    public IDisposable TrackClipboard(string directory, ClipboardItem[] tree, string name, string source) =>
-        Track(new(Guid.ParseExact(Path.GetFileName(directory), "N"), directory, name, source, false, DateTimeOffset.UtcNow, tree));
+    public IDisposable TrackClipboard(string directory, ClipboardItem[] tree, string name, string source, bool drag = false) =>
+        Track(new(Guid.ParseExact(Path.GetFileName(directory), "N"), directory, name, source, false, DateTimeOffset.UtcNow, tree, drag));
 
     private IDisposable Track(TemporaryCopy entry)
     {

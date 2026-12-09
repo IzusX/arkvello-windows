@@ -116,6 +116,7 @@ public sealed partial class MainWindow
             await VerifyFavorites(fixture, Record);
             await VerifyShellDrop(fixture, target, Record);
             await VerifyArchiveCommands(fixture, Record);
+            await VerifyArchiveDrag(fixture, Record);
             await VerifyCloseDuringTransfer(fixture, Record);
         }
         catch (Exception error) { results.Add(new { name = "unexpected failure", passed = false, error = error.ToString() }); Environment.ExitCode = 1; }
@@ -587,6 +588,59 @@ public sealed partial class MainWindow
             }
         }
         finally { fileDragInProgress = false; }
+    }
+
+    private async Task VerifyArchiveDrag(string fixture, Action<string, bool> record)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(fixture, "archive-drag")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(folder, "destination")).FullName;
+        string zip = Path.Combine(folder, "source.zip");
+        using (var container = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            foreach (var (name, value) in new[] { ("один Ω.txt", "one"), ("папка/внутри.txt", "two") })
+            {
+                using var writer = new StreamWriter(container.CreateEntry(name).Open());
+                writer.Write(value);
+            }
+        }
+        var source = activePanel;
+        await SetTwoPanels(true);
+        var recipient = OtherPanel;
+        await NavigateDirectory(recipient, folder, remember: false);
+        await OpenArchive(zip, false);
+        var session = archiveSession ?? throw new InvalidOperationException("Could not open drag test archive.");
+        var choices = entries.ToArray();
+        string work = Path.Combine(folder, "work");
+        archiveWorkFolder = new(WorkFolderMode.Custom, work);
+        var catalog = new TemporaryCopies(Path.Combine(folder, "catalog"));
+        try
+        {
+            bool handedOff = false;
+            var cancelled = DragArchiveSelection(session, "", choices, catalog, _ => handedOff = true);
+            activeJob?.Cancel();
+            await cancelled;
+            record("a cancelled archive drag never hands files to the Shell", !handedOff &&
+                (!Directory.Exists(work) || !Directory.EnumerateFileSystemEntries(work).Any()));
+            var target = recipient.List;
+            var folderItem = recipient.Entries.Single(entry => entry.FullPath == destination);
+            target.ScrollIntoView(folderItem);
+            target.UpdateLayout();
+            if (target.ContainerFromItem(folderItem) is not FrameworkElement row || shellDrag == null)
+                throw new InvalidOperationException("Could not locate the archive drag target.");
+            var point = row.TransformToVisual(WindowHost).TransformPoint(new(28, row.ActualHeight / 2));
+            double scale = WindowHost.XamlRoot.RasterizationScale;
+            await DragArchiveSelection(session, "", choices, catalog, data =>
+            {
+                record("archive drag publishes a real Shell file-drop object", ShellFileDrag.ContainsFiles(data));
+                shellDrag.DropForVerification(data, new(point.X * scale, point.Y * scale), move: false);
+            });
+            record("Shell archive drop copies the Unicode file and nested folder",
+                File.ReadAllText(Path.Combine(destination, "один Ω.txt")) == "one" &&
+                File.ReadAllText(Path.Combine(destination, "папка", "внутри.txt")) == "two");
+            record("completed archive drag removes its staging and preserves the source session",
+                source.ArchiveSession == session && File.Exists(zip) && !Directory.EnumerateFileSystemEntries(work).Any());
+        }
+        finally { archiveWorkFolder = new(); }
     }
 
     private async Task VerifyCloseDuringTransfer(string fixture, Action<string, bool> record)

@@ -20,33 +20,21 @@ public sealed partial class MainWindow
         if (indices.Length == 0) return;
         string prefix = archivePrefix;
         string label = files.Length == 1 ? files[0].Name : $"Элементов: {files.Length:N0}";
-        string? temporary = null;
-        ClipboardItem[] tree = [];
-        IDisposable? tracking = null;
+        var batch = new ArchiveTransferBatch();
         bool published = false;
         uint originalClipboard = GetClipboardSequenceNumber();
         try
         {
             var result = await RunOperation("Подготовка файлов для буфера обмена", job =>
             {
-                var selected = indices.ToHashSet();
-                tree = ArchiveClipboard.Describe(session.Entries.Where(entry => selected.Contains(entry.Index)), prefix, job);
-                temporary = new ArchiveTemporaryFile("clipboard", archiveWorkFolder.Resolve(session.RootPath)).DirectoryPath;
-                tracking = catalog.TrackClipboard(temporary, tree, label, session.RootPath);
-                var settings = new ArchiveExtractSettings(prefix.Length == 0 ? ArchiveExtractPath.Full : ArchiveExtractPath.Current,
-                    ArchiveOverwrite.Skip, Streams: false, RelativePrefix: prefix.TrimEnd('/'), RegularFilesOnly: true);
-                var extracted = session.Archive.ExtractInteractive(indices, temporary, job, test: false, settings);
-                if (extracted.HResult == unchecked((int)0x80004001) && extracted.Issues.Count == 0)
-                    job.ReportIssue(0, "В буфер можно копировать обычные файлы и папки. Для ссылок и потоков используйте «Извлечь».");
-                if (extracted.Succeeded) ArchiveClipboard.Verify(temporary, tree, job);
-                return new(extracted.HResult, job.Issues);
+                return batch.Prepare(session, indices, prefix, archiveWorkFolder.Resolve(session.RootPath), catalog, label, job);
             }, showSuccess: false, delayProgress: true, cancellationMessage: "Буфер обмена не изменился.");
-            if (closing || result?.Succeeded != true || temporary == null) return;
+            if (closing || result?.Succeeded != true) return;
 
             configuring = true;
             UpdateStatus();
             var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
-            package.SetStorageItems(await StorageItems(ArchiveClipboard.RootItems(temporary, tree)), readOnly: true);
+            package.SetStorageItems(await StorageItems(batch.Items), readOnly: true);
             if (closing) return;
             if (publish == null)
             {
@@ -66,24 +54,25 @@ public sealed partial class MainWindow
         catch (Exception error) { if (!closing) ShowError(error.Message); }
         finally
         {
-            if (!published && temporary != null)
-            {
-                try { ArchiveClipboard.Delete(temporary, tree); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    if (!closing) ShowError("Не удалось удалить временную папку: " + temporary + "\n" + error.Message);
-                }
-            }
-            tracking?.Dispose();
+            FinishArchiveTransfer(batch, published);
             configuring = false;
             UpdateFileCommands();
             if (closing) Close();
         }
     }
 
+    private void FinishArchiveTransfer(ArchiveTransferBatch batch, bool preserve)
+    {
+        try { batch.Finish(preserve); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            if (!closing) ShowError("Не удалось удалить временную папку: " + batch.Folder + "\n" + error.Message);
+        }
+    }
+
     private static async Task<bool> ClipboardUsesCopy(TemporaryCopy copy)
     {
-        if (copy.ClipboardTree == null) return false;
+        if (copy.ClipboardTree == null || copy.Drag) return false;
         var data = Clipboard.GetContent();
         if (!data.Contains(StandardDataFormats.StorageItems)) return false;
         var items = await data.GetStorageItemsAsync();

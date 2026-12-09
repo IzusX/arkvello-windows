@@ -215,9 +215,14 @@ The files remain available after navigating away, and the temporary-copy
 browser protects a batch still referenced by the clipboard. Archives with
 ambiguous Windows names, links or alternate streams require explicit
 extraction for those selections.
-Archive drag export, remaining upstream settings and the localization,
-accessibility and display review are open. See the stage 1 inventory for the
-full capability list.
+Archive drag export uses the same validated staging as clipboard copy and
+hands a copy-only file drop to Windows Shell. Hold the mouse button during
+preparation. Release or Escape during preparation cancels without sending files
+to the target. Staging is removed once the synchronous drop returns. Archive
+members that require an interactive password or memory prompt can be copied
+through the clipboard or explicitly extracted.
+Remaining upstream settings and the localization, accessibility and display
+review are open. See the stage 1 inventory for the full capability list.
 
 - Complete properties, CRC/hash tools, benchmark modes, links/alternate streams,
   temporary-file tools, favorites, settings, diagnostics and secondary prompts.

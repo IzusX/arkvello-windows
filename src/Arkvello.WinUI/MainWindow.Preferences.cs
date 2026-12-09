@@ -36,6 +36,8 @@ public sealed partial class MainWindow
         var args = Environment.GetCommandLineArgs();
         int test = Array.IndexOf(args, "--verify-preferences");
         if (test >= 0 && args.Length > test + 2) return Path.Combine(args[test + 1], "window.json");
+        int drag = Array.IndexOf(args, "--verify-drag");
+        if (drag >= 0 && args.Length > drag + 1) return Path.Combine(args[drag + 1], "window.json");
         if (args.Any(arg => arg is "--verify-stage3" or "--verify-stage4" or "--measure-list")) return null;
         return DefaultWindowPreferencesPath;
     }

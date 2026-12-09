@@ -70,13 +70,30 @@ public sealed class ShellFileDrag : IDisposable
         finally { Marshal.ReleaseComObject(data); }
     }
 
-    public void Start(IDataObject data)
+    internal static bool PrimaryButtonDown
     {
-        int button = GetSystemMetrics(23) != 0 ? 2 : 1; // SM_SWAPBUTTON, VK_RBUTTON, VK_LBUTTON
+        get
+        {
+            int button = GetSystemMetrics(23) != 0 ? 2 : 1; // SM_SWAPBUTTON, VK_RBUTTON, VK_LBUTTON
+            return GetAsyncKeyState(button) < 0;
+        }
+    }
+
+    internal static bool EscapeDown => GetAsyncKeyState(27) < 0;
+
+    public void Start(IDataObject data, bool copyOnly = false)
+    {
         // Shell parses PIDLs before the loop starts. The release may already
         // have been delivered to XAML while that work was in progress.
-        if (GetAsyncKeyState(button) >= 0) return;
-        Marshal.ThrowExceptionForHR(SHDoDragDrop(window, data, 0, CopyOrMove, out _));
+        if (!PrimaryButtonDown || EscapeDown) return;
+        Marshal.ThrowExceptionForHR(SHDoDragDrop(window, data, 0, copyOnly ? 1u : CopyOrMove, out _));
+    }
+
+    internal static void RequireSynchronousDrop(IDataObject data)
+    {
+        // A temporary source can be removed as soon as the drop handler returns.
+        if (data is IDataObjectAsyncCapability capability)
+            Marshal.ThrowExceptionForHR(capability.SetAsyncMode(false));
     }
 
     public static bool ContainsFiles(IDataObject data)
@@ -230,6 +247,12 @@ public sealed class ShellFileDrag : IDisposable
     {
         [PreserveSig] int BindToHandler(nint context, in Guid handler, in Guid iid,
             [MarshalAs(UnmanagedType.Interface)] out IDropTarget target);
+    }
+
+    [ComImport, Guid("3D8B0590-F691-11D2-8EA9-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IDataObjectAsyncCapability
+    {
+        [PreserveSig] int SetAsyncMode([MarshalAs(UnmanagedType.Bool)] bool enabled);
     }
 
     [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
