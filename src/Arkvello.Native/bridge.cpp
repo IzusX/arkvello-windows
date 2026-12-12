@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <winioctl.h>
 #include <shobjidl.h>
 #include <sherrors.h>
 #include <algorithm>
@@ -1376,6 +1377,47 @@ int32_t av_fs_transfer(void *value, const wchar_t * const *paths, uint32_t count
     auto *spec = new FileCopyCallback(job);
     CMyComPtr<IFolderOperationsExtractCallback> callback = spec;
     return NFsFolder::CopyFileSystemItems(sources, target, move != 0, callback);
+  } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
+}
+
+int32_t av_fs_link_target(const wchar_t *path, uint32_t *kind, wchar_t *current, uint32_t capacity, const wchar_t *replacement) {
+  using namespace NWindows::NFile;
+  if (!path || !kind || !current || !capacity) return E_INVALIDARG;
+  try {
+    // Read and update the link itself on one handle. Never follow its target
+    // or remove the old reparse data before publishing a replacement.
+    HANDLE raw = CreateFileW(path, GENERIC_READ | (replacement ? GENERIC_WRITE : 0),
+        FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(GetLastError());
+    NWindows::CHandle handle;
+    handle.Attach(raw);
+    BY_HANDLE_FILE_INFORMATION info;
+    CByteBuffer data(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+    DWORD size = 0;
+    if (!GetFileInformationByHandle(handle, &info) ||
+        !DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, nullptr, 0, data, (DWORD)data.Size(), &size, nullptr))
+      return HRESULT_FROM_WIN32(GetLastError());
+    CReparseAttr attr;
+    if (!attr.Parse(data, size)) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    const UString target = attr.GetPath();
+    const uint32_t type = attr.IsSymLink_WSL() ? 4 : attr.IsMountPoint() ? 3 :
+        attr.IsSymLink_Win() ? ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 2 : 1) : 0;
+    // Do not edit volume mount points.
+    if (!type || (type == 3 && !NName::IsDrivePath(target.Ptr()))) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (!replacement) {
+      if (capacity <= target.Len()) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+      *kind = type;
+      memcpy(current, target.Ptr(), (target.Len() + 1) * sizeof(wchar_t));
+      return S_OK;
+    }
+    if (*kind != type || target != current) return HRESULT_FROM_WIN32(ERROR_FILE_INVALID);
+    CByteBuffer updated;
+    FillLinkData(updated, replacement, type != 3, type == 4);
+    if (!updated.Size() || updated.Size() > MAXIMUM_REPARSE_DATA_BUFFER_SIZE) return E_INVALIDARG;
+    if (!DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, updated, (DWORD)updated.Size(), nullptr, 0, &size, nullptr))
+      return HRESULT_FROM_WIN32(GetLastError());
+    return S_OK;
   } catch (const std::bad_alloc &) { return E_OUTOFMEMORY; } catch (...) { return E_FAIL; }
 }
 

@@ -19,7 +19,7 @@ public sealed partial class MainWindow
         Dictionary<string, CompressionPreset>? Compression = null, string ArchiveFormat = "7z",
         FavoriteLocation?[]? Favorites = null, int? ScalePercent = null, ulong? ExtractionMemoryLimit = null,
         bool RealFileIcons = true, bool GridLines = false, WorkFolder? ArchiveWorkFolder = null,
-        string? Viewer = null, string? Editor = null, string? Diff = null);
+        string? Viewer = null, string? Editor = null, string? Diff = null, bool SingleClick = false, bool ShowCommands = true, bool ShowStatus = true);
 
     private static readonly string DefaultWindowPreferencesPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Arkvello", "window.json");
@@ -76,6 +76,7 @@ public sealed partial class MainWindow
             ? limit : useLegacySettings ? MemoryPreference.Load() : ulong.MaxValue;
         realFileIcons = preferences.RealFileIcons;
         gridLines = preferences.GridLines;
+        ApplyListOptions(preferences);
         archiveWorkFolder = preferences.ArchiveWorkFolder ?? new();
         viewerCommand = preferences.Viewer ?? "";
         editorCommand = preferences.Editor ?? "";
@@ -163,7 +164,8 @@ public sealed partial class MainWindow
             [.. recentPaths], [.. transferDestinations], [.. extractDestinations], windowBounds, autoRefresh,
             compressionPresets.Count == 0 ? null : compressionPresets, lastArchiveFormat,
             [.. favorites], scalePercent, extractionMemoryLimit, realFileIcons, gridLines,
-            archiveWorkFolder, viewerCommand, editorCommand, diffCommand);
+            archiveWorkFolder, viewerCommand, editorCommand, diffCommand, singleClick,
+            CommandBand.Visibility == Visibility.Visible, StatusBand.Visibility == Visibility.Visible);
     }
 
     private void SaveWindowPreferences()

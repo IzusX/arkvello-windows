@@ -3,6 +3,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
+internal enum FileLinkKind : uint { Hard, SymbolicFile, SymbolicFolder, Junction, Wsl }
+
 public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail, HashSummary, Digest, BenchmarkLog, BenchmarkSample }
 public sealed record ArchiveColumn(uint Id, uint Type, string Name);
 public sealed record ArchiveDetail(uint Level, ArchiveColumn Column, string Value);
@@ -316,6 +318,9 @@ internal static class NativeApi
         [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] names, uint count, string method);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_hash_members(NativeArchive session, ArchiveJob job, uint[] indices, uint count, string method);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_fs_link_target(string path, ref FileLinkKind kind,
+        [In, Out] System.Text.StringBuilder current, uint capacity, string? replacement);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_fs_create_link(string path, string target, uint type);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]

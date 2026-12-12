@@ -2,10 +2,36 @@ using System.Runtime.InteropServices;
 
 namespace Arkvello.Services;
 
-internal enum FileLinkKind : uint { Hard, SymbolicFile, SymbolicFolder, Junction, Wsl }
-
 internal static class FileLinks
 {
+    public static (FileLinkKind Kind, string Target) Read(string path)
+    {
+        var target = new System.Text.StringBuilder(16384);
+        FileLinkKind kind = default;
+        Marshal.ThrowExceptionForHR(NativeApi.av_fs_link_target(path, ref kind, target, (uint)target.Capacity, null));
+        return (kind, target.ToString());
+    }
+
+    public static void Retarget(string path, FileLinkKind kind, string expected, string target)
+    {
+        if (kind == FileLinkKind.Hard || string.IsNullOrWhiteSpace(target))
+            throw new ArgumentException("Укажите цель ссылки.");
+        if (kind == FileLinkKind.Wsl)
+        {
+            if (target.Contains('\\')) throw new ArgumentException("Для ссылки WSL используйте путь Linux.");
+        }
+        else
+        {
+            target = Path.GetFullPath(target, Path.GetDirectoryName(path)!);
+            if (string.Equals(path, target, StringComparison.OrdinalIgnoreCase)) throw new IOException("Ссылка не может указывать на себя.");
+            if (kind == FileLinkKind.Junction && !Directory.Exists(target)) throw new DirectoryNotFoundException(target);
+            if (kind == FileLinkKind.SymbolicFile ? Directory.Exists(target) : File.Exists(target))
+                throw new IOException("Выбранный тип ссылки не соответствует цели.");
+        }
+        var current = new System.Text.StringBuilder(expected);
+        Marshal.ThrowExceptionForHR(NativeApi.av_fs_link_target(path, ref kind, current, (uint)current.Capacity, target));
+    }
+
     public static void Create(string path, string target, FileLinkKind kind)
     {
         path = Path.GetFullPath(path);

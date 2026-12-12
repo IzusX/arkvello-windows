@@ -39,6 +39,7 @@ public sealed partial class MainWindow
         CompareFileMenu.IsEnabled = ComparePaths() != null;
         SplitFileMenu.IsEnabled = CombineFileMenu.IsEnabled = FileForVolumes() != null;
         FileLinkMenu.IsEnabled = SingleFilesystemItem() != null;
+        RetargetMenu.IsEnabled = SingleFilesystemItem()?.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint) == true;
         AlternateStreamsMenu.IsEnabled = FileLinkMenu.IsEnabled;
         PropertiesMenu.IsEnabled = CanShowProperties;
         HashesMenu.IsEnabled = CanCalculateHashes;

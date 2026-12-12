@@ -13,6 +13,14 @@ public sealed partial class MainWindow
     private ulong extractionMemoryLimit = ulong.MaxValue;
     private bool realFileIcons = true;
     private bool gridLines;
+    private bool singleClick;
+
+    private void ApplyListOptions(WindowPreferences settings)
+    {
+        singleClick = settings.SingleClick;
+        CommandBand.Visibility = settings.ShowCommands ? Visibility.Visible : Visibility.Collapsed;
+        StatusBand.Visibility = settings.ShowStatus ? Visibility.Visible : Visibility.Collapsed;
+    }
     private WorkFolder archiveWorkFolder = new();
     private string viewerCommand = "";
     private string editorCommand = "";
@@ -41,6 +49,9 @@ public sealed partial class MainWindow
             if (percent == scalePercent) scale.SelectedItem = item;
         }
         var icons = new CheckBox { Content = "Значки файлов из Проводника", IsChecked = realFileIcons };
+        var click = new CheckBox { Content = "Открывать одним щелчком", IsChecked = singleClick };
+        var commands = new CheckBox { Content = "Панель команд", IsChecked = CommandBand.Visibility == Visibility.Visible };
+        var status = new CheckBox { Content = "Строка состояния", IsChecked = StatusBand.Visibility == Visibility.Visible };
         var lines = new CheckBox { Content = "Линии сетки в таблице", IsChecked = gridLines };
         var refresh = new CheckBox { Content = "Автоматически обновлять список файлов", IsChecked = autoRefresh };
         var memory = new TextBox
@@ -79,7 +90,7 @@ public sealed partial class MainWindow
         var fields = new StackPanel { Spacing = 8 };
         foreach (var control in new UIElement[]
         {
-            theme, scale, icons, lines, refresh, memory, workMode, workRow, removable,
+            theme, scale, icons, lines, click, commands, status, refresh, memory, workMode, workRow, removable,
             AddSettingsPicker(viewer, PickExecutable, error), AddSettingsPicker(editor, PickExecutable, error),
             AddSettingsPicker(diff, PickExecutable, error)
         }) fields.Children.Add(control);
@@ -138,6 +149,9 @@ public sealed partial class MainWindow
                 ExtractionMemoryLimit = limit,
                 RealFileIcons = icons.IsChecked == true,
                 GridLines = lines.IsChecked == true,
+                SingleClick = click.IsChecked == true,
+                ShowCommands = commands.IsChecked == true,
+                ShowStatus = status.IsChecked == true,
                 AutoRefresh = refresh.IsChecked == true,
                 ArchiveWorkFolder = new(SelectedWorkMode(), workPath.Text.Trim(), removable.IsChecked == true),
                 Viewer = viewer.Text.Trim(),
@@ -162,6 +176,7 @@ public sealed partial class MainWindow
             bool rebuild = realFileIcons != saved.RealFileIcons || gridLines != saved.GridLines;
             realFileIcons = saved.RealFileIcons;
             gridLines = saved.GridLines;
+            ApplyListOptions(saved);
             extractionMemoryLimit = saved.ExtractionMemoryLimit!.Value;
             archiveWorkFolder = saved.ArchiveWorkFolder!;
             viewerCommand = saved.Viewer!;

@@ -73,7 +73,7 @@
       </Style>
       </ResourceDictionary>
     </Grid.Resources>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto" MinHeight="52"/><RowDefinition Height="Auto" MinHeight="50"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto" MinHeight="28"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto" MinHeight="52"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <MenuBar x:Name="Menus" Background="Transparent" VerticalAlignment="Top">
       <MenuBarItem Title="Файл">
         <MenuFlyoutItem Text="Открыть архив…" Click="OnOpenArchive"/>
@@ -86,6 +86,7 @@
         <MenuFlyoutItem x:Name="CompareFileMenu" Text="Сравнить файлы…" Click="OnCompare"/>
         <MenuFlyoutItem x:Name="SplitFileMenu" Text="Разбить файл…" Click="OnSplitFile"/>
         <MenuFlyoutItem x:Name="CombineFileMenu" Text="Объединить части…" Click="OnCombineFile"/>
+        <MenuFlyoutItem x:Name="RetargetMenu" Text="Изменить цель ссылки…" Click="OnRetarget"/>
         <MenuFlyoutItem x:Name="FileLinkMenu" Text="Создать ссылку…" Click="OnFileLink"/>
         <MenuFlyoutItem x:Name="AlternateStreamsMenu" Text="Потоки NTFS…" Click="OnAlternateStreams"/>
         <MenuFlyoutSeparator/>
@@ -157,10 +158,13 @@
         <MenuFlyoutItem Text="Тест производительности…" Click="OnBenchmark"/>
         <MenuFlyoutItem Text="Тест производительности всех методов…" Tag="Total" Click="OnBenchmark"/>
       </MenuBarItem>
-      <MenuBarItem Title="Справка"><MenuFlyoutItem Text="О технической сборке" Click="OnAbout"/></MenuBarItem>
+      <MenuBarItem Title="Справка">
+        <MenuFlyoutItem Text="Работа с Arkvello" KeyboardAcceleratorTextOverride="F1" Click="OnHelp"/>
+        <MenuFlyoutItem Text="О программе" Click="OnAbout"/>
+      </MenuBarItem>
     </MenuBar>
     <Grid x:Name="NavigationBand" Grid.Row="1"/>
-    <Border Grid.Row="2" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Border x:Name="CommandBand" Grid.Row="2" MinHeight="50" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
     <controls:FileCommandBar x:Name="Commands" Background="Transparent" DefaultLabelPosition="Right" IsOpen="False" IsDynamicOverflowEnabled="True" OverflowButtonVisibility="Auto" HorizontalAlignment="Stretch" Margin="16,0" VerticalAlignment="Center">
       <AppBarButton x:Name="AddToArchiveButton" Label="Добавить" Click="OnAddToArchive" ToolTipService.ToolTip="Добавить в архив"><AppBarButton.Icon><IconSourceElement IconSource="{StaticResource FluentAdd}"/></AppBarButton.Icon></AppBarButton>
       <AppBarButton x:Name="ExtractButton" Label="Извлечь" Click="OnExtract"><AppBarButton.Icon><IconSourceElement IconSource="{StaticResource FluentExtract}"/></AppBarButton.Icon></AppBarButton>
@@ -178,7 +182,7 @@
     </Border>
     <InfoBar x:Name="Notice" Grid.Row="3" IsOpen="False" IsClosable="True" Severity="Error"/>
     <Grid x:Name="ListBand" Grid.Row="4"/>
-    <Grid x:Name="StatusBand" Grid.Row="5" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+    <Grid x:Name="StatusBand" Grid.Row="5" MinHeight="28" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
   </Grid>
   </Viewbox>
   </Grid>

@@ -13,9 +13,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Arkvello</AssemblyName>
+    <Product>Arkvello for Windows</Product>
+    <Company>IzusX</Company>
+    <Version>0.9.0</Version>
+    <Description>Arkvello — файловый менеджер и архиватор</Description>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Help.txt" LogicalName="Arkvello.Help.txt" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
   </ItemGroup>
   <ItemGroup>

@@ -85,6 +85,14 @@ void VerifyFileMetadata()
     Check("junction opens the intended folder and publishes without staging artifacts",
         File.ReadAllText(Path.Combine(junction, "child.txt")) == "via junction" &&
         new DirectoryInfo(junction).LinkTarget != null && !Directory.EnumerateDirectories(parent, ".arkvello-*").Any());
+    var previous = FileLinks.Read(junction);
+    var second = Directory.CreateDirectory(Path.Combine(parent, "вторая")).FullName;
+    File.WriteAllText(Path.Combine(second, "child.txt"), "second");
+    FileLinks.Retarget(junction, previous.Kind, previous.Target, second);
+    Check("retargeting a junction preserves both targets", previous.Kind == FileLinkKind.Junction &&
+        File.ReadAllText(Path.Combine(junction, "child.txt")) == "second" && File.ReadAllText(Path.Combine(folder, "child.txt")) == "via junction");
+    try { FileLinks.Retarget(junction, previous.Kind, previous.Target, folder); Check("stale target rejected", false); }
+    catch (Exception) when (FileLinks.Read(junction).Target == second) { Check("stale target rejected", true); }
     Directory.Delete(junction);
     Check("removing the junction leaves its original target", File.Exists(Path.Combine(folder, "child.txt")));
     foreach (var (kind, destination, linkTarget) in new[]

@@ -95,6 +95,8 @@ public sealed partial class MainWindow
                 editor.Text = TestExternalCommand(output);
                 Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Значки файлов из Проводника")).IsChecked = false;
                 Controls<CheckBox>(dialog).Single(field => Equals(field.Content, "Линии сетки в таблице")).IsChecked = true;
+                foreach (string option in new[] { "Открывать одним щелчком", "Панель команд", "Строка состояния" })
+                    Controls<CheckBox>(dialog).Single(field => Equals(field.Content, option)).IsChecked = option.StartsWith("Открывать");
                 var scale = Controls<ComboBox>(dialog).Single(field => Equals(field.Header, "Масштаб основного окна"));
                 scale.SelectedItem = scale.Items.Cast<ComboBoxItem>().Single(item => Equals(item.Tag, 90));
                 Controls<TextBox>(dialog).Single(field => Equals(field.Header, "Предел памяти распаковки, МиБ")).Text = "2048";
@@ -145,6 +147,9 @@ public sealed partial class MainWindow
             }
             else if (mode == "read")
             {
+                Check("single-click navigation and hidden bars survive restart without reserving rows",
+                    singleClick && CommandBand.Visibility == Visibility.Collapsed && StatusBand.Visibility == Visibility.Collapsed &&
+                    Root.RowDefinitions[2].ActualHeight == 0 && Root.RowDefinitions[5].ActualHeight == 0);
                 Check("new process restores dark theme and the checked theme command",
                     WindowHost.RequestedTheme == ElementTheme.Dark && ((ToggleMenuFlyoutItem)ThemeMenu.Items[2]).IsChecked);
                 Check("new process restores visible panes, divider and split ratio",

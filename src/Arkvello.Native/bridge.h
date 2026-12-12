@@ -86,6 +86,7 @@ AV_API int32_t av_write_archive(void *job, const AvWriteOptions *options,
 AV_API int32_t av_fs_transfer(void *job, const wchar_t * const *paths, uint32_t count,
   const wchar_t *destination, int move);
 // For Junction and WSL links, path must be a new name in caller-owned staging.
+AV_API int32_t av_fs_link_target(const wchar_t *path, uint32_t *kind, wchar_t *current, uint32_t capacity, const wchar_t *replacement);
 AV_API int32_t av_fs_create_link(const wchar_t *path, const wchar_t *target, uint32_t type);
 AV_API int32_t av_fs_rename_stream(const wchar_t *path, const wchar_t *name);
 // Windows owns recycle semantics and any native safety/error dialogs. Owner is

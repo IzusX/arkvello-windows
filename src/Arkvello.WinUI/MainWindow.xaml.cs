@@ -75,7 +75,10 @@ public sealed partial class MainWindow : Window
             item.Click += OnScale;
             ScaleMenu.Items.Add(item);
         }
-        Title = "Arkvello — техническая сборка";
+        Title = "Arkvello";
+        AutomationProperties.SetLiveSetting(Notice, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
+        AutomationProperties.SetName(progress, "Ход операции");
+        AutomationProperties.SetLiveSetting(progressState, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 780));
         Root.ActualThemeChanged += (_, _) => RefreshColors();
         uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(RefreshColors);
@@ -337,13 +340,25 @@ public sealed partial class MainWindow : Window
             headerScroll.ViewChanged += (_, _) => { if (Math.Abs(scroll.HorizontalOffset - headerScroll.HorizontalOffset) > .5) scroll.ChangeView(headerScroll.HorizontalOffset, null, null, true); };
             SyncHeader();
         };
+        list.AddHandler(UIElement.TappedEvent, new TappedEventHandler(async (_, e) =>
+        {
+            if (!singleClick || pane.MarkMode || e.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse ||
+                KeyDown(VirtualKey.Control) || KeyDown(VirtualKey.Shift) || KeyDown(VirtualKey.Menu) ||
+                fileDragInProgress || selectingWithMouse || renameBox != null || !SelectionReady) return;
+            await OpenTappedItem(e.OriginalSource);
+        }), true);
         list.DoubleTapped += async (_, e) =>
         {
+            if (!singleClick || pane.MarkMode || e.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+                await OpenTappedItem(e.OriginalSource);
+        };
+        async Task OpenTappedItem(object sourceObject)
+        {
             if (!ReferenceEquals(pane.List, list) || !ActivatePanel(pane)) return;
-            for (var source = e.OriginalSource as DependencyObject; source != null && !ReferenceEquals(source, list); source = VisualTreeHelper.GetParent(source))
+            for (var source = sourceObject as DependencyObject; source != null && !ReferenceEquals(source, list); source = VisualTreeHelper.GetParent(source))
                 if (source is SelectorItem container && list.ItemFromContainer(container) is FileEntry item)
                 { await OpenItem(item); return; }
-        };
+        }
         // ListViewItem consumes Enter in its native KeyDown handling. Handle
         // navigation in the preview phase so one Enter opens the focused item.
         FileEntry? pendingOpen = null;
@@ -415,7 +430,7 @@ public sealed partial class MainWindow : Window
             }
             template += "</Grid>";
         }
-        else if (view == "List") template = "<StackPanel Orientation='Horizontal' Height='" + rowHeight.ToString(CultureInfo.InvariantCulture) + "' Spacing='8' Margin='16,0'>" + icon + "<TextBlock Tag='FileName' Text='{Binding Name}' VerticalAlignment='Center'/></StackPanel>";
+        else if (view == "List") template = "<StackPanel AutomationProperties.Name='{Binding AccessibleName}' Orientation='Horizontal' Height='" + rowHeight.ToString(CultureInfo.InvariantCulture) + "' Spacing='8' Margin='16,0'>" + icon + "<TextBlock Tag='FileName' Text='{Binding Name}' VerticalAlignment='Center'/></StackPanel>";
         else
         {
             bool large = view == "LargeIcons";
@@ -912,7 +927,7 @@ public sealed partial class MainWindow : Window
             else if (result.Succeeded) lines.Add("Ошибок не обнаружено.");
             else if (result.HResult != 0) lines.Add($"Код: 0x{result.HResult:X8}. Проверьте пути, доступ и сообщения операции перед повтором.");
             foreach (var issue in result.Issues) lines.Add(IssueText(issue));
-            var text = new TextBox { Text = string.Join("\n", lines), IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Background = new SolidColorBrush(Colors.Transparent), MaxHeight = 320, MinWidth = 420 };
+            var text = new TextBox { Text = string.Join("\n", lines), IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Background = new SolidColorBrush(Colors.Transparent), MaxHeight = 320, MaxWidth = 480 };
             configuring = true;
             try { await NewDialog(heading, text, close: "Закрыть").ShowAsync(); }
             finally { configuring = false; }
@@ -1001,7 +1016,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            var body = new StackPanel { Spacing = 12, MinWidth = 420 };
+            var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
             string ExistingSize() => (e.Flags & 1) != 0 ? $"{e.Size1:N0} Б" : "Размер неизвестен";
             string IncomingSize() => (e.Flags & 2) != 0 ? $"{e.Size2:N0} Б" : "Размер неизвестен";
             body.Children.Add(new TextBlock { Text = "В папке назначения уже есть файл:", TextWrapping = TextWrapping.Wrap });
@@ -1140,12 +1155,28 @@ public sealed partial class MainWindow : Window
         Close();
     }
     private void OnExit(object sender, RoutedEventArgs e) => RequestClose();
-    private async void OnAbout(object sender, RoutedEventArgs e) => await NewDialog("Arkvello", new TextBlock { Text = "Файловый менеджер и архиватор для Windows.\nСборка в разработке.\nОсновано на 7-Zip 26.06. Лицензии находятся рядом с программой.", TextWrapping = TextWrapping.Wrap, MaxWidth = 480 }, close: "Закрыть").ShowAsync();
+    private async void OnAbout(object sender, RoutedEventArgs e) => await NewDialog("Arkvello для Windows",
+        new TextBlock { Text = $"Версия {typeof(App).Assembly.GetName().Version?.ToString(3)} · x64\nНа основе 7-Zip 26.06 (Игорь Павлов).\nЛицензии находятся в License.txt и папке Licenses рядом с программой.", TextWrapping = TextWrapping.Wrap, MaxWidth = 480 }, close: "Закрыть").ShowAsync();
+
+    private async void OnHelp(object sender, RoutedEventArgs e) => await ShowHelp();
+    private async Task ShowHelp()
+    {
+        if (currentDialog != null) return;
+        using var reader = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("Arkvello.Help.txt")!);
+        var text = new TextBlock { Text = reader.ReadToEnd(), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 480 };
+        await NewDialog("Работа с Arkvello", new ScrollViewer { Content = text, MaxHeight = 430 }, close: "Закрыть").ShowAsync();
+    }
     private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (suppressRenameKeyRelease && e.Key is VirtualKey.Enter or VirtualKey.Escape) { e.Handled = true; return; }
         if (busy || configuring || renameBox != null) return;
         bool alt = KeyDown(VirtualKey.Menu), ctrl = KeyDown(VirtualKey.Control), shift = KeyDown(VirtualKey.Shift);
+        if (!alt && !ctrl && !shift && e.Key == VirtualKey.F1)
+        {
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown) await ShowHelp();
+            return;
+        }
         if (e.Key is >= VirtualKey.Number0 and <= VirtualKey.Number9 &&
             (alt || (FocusInActiveList() && KeyDown(VirtualKey.RightControl))))
         {

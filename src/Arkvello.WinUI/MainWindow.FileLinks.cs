@@ -7,6 +7,26 @@ namespace Arkvello;
 
 public sealed partial class MainWindow
 {
+    private async void OnRetarget(object sender, RoutedEventArgs e)
+    {
+        if (SingleFilesystemItem() is not { } item) return;
+        configuring = true;
+        try
+        {
+            var link = await Task.Run(() => FileLinks.Read(item.FullPath));
+            if (closing) return;
+            var target = new TextBox { Header = item.Name, Text = link.Target, MaxWidth = 480 };
+            var dialog = NewDialog("Изменить цель ссылки", target, "Изменить", "Отмена");
+            dialog.DefaultButton = ContentDialogButton.Close;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || closing || target.Text == link.Target) return;
+            string value = target.Text;
+            await Task.Run(() => FileLinks.Retarget(item.FullPath, link.Kind, link.Target, value));
+        }
+        catch (Exception error) { ShowError(error.Message); return; }
+        finally { configuring = false; if (closing) Close(); else FocusFileList(); }
+        if (!closing) await ReloadFilesystem([item.FullPath]);
+    }
+
     private async void OnFileLink(object sender, RoutedEventArgs e) => await ShowFileLink();
 
     private async Task ShowFileLink()
