@@ -6,7 +6,9 @@ Stage 3 implementation has a [runnable native slice](WINUI-SLICE.md), with final
 acceptance still pending. After receiving that report, the user authorized the
 next stage on 2026-11-18. Stage 4 implementation is available for desktop
 acceptance. The stage 5 archive workflows are implemented and verified locally.
-Stages 6-8 have not started.
+2026-12-13. Stages 6–8 have reached a packaged x64 prerelease. The
+[release validation record](RELEASE-VALIDATION.md) tracks what passed and
+which missing capabilities and clean-machine tests still prevent sign-off.
 This progression does not waive the recorded stage 3 acceptance gates.
 Initial slice boundaries are recorded in
 [decision 0002](decisions/0002-working-slice-boundary.md); release gates remain open.
@@ -202,8 +204,10 @@ Link creation supports hard links, file and directory symlinks, junctions and
 WSL links on supported filesystems. The NTFS streams dialog lists named data
 streams and supports creation, rename, export and deletion with confirmation.
 Windows 11 verified all five link types, named streams on files and folders,
-and in-place rename while retaining the base file's bytes. Retargeting existing
-links and the remaining stream actions are open.
+and in-place rename while retaining the base file's bytes. Retargeting now
+checks the existing symlink, junction or WSL link before changing its target.
+The client also offers single-click opening, command and status bar preferences,
+offline F1 help, flat archive listings and explicit * and # open modes.
 The temporary-copy browser lists preview and editor recovery copies recorded
 by Arkvello, including copies in custom work folders. It opens their folders
 and confirms deletion of an individual copy. Active handoffs, open files and
@@ -216,9 +220,10 @@ browser protects a batch still referenced by the clipboard. Archives with
 ambiguous Windows names, links or alternate streams require explicit
 extraction for those selections.
 Archive drag export uses the same validated staging as clipboard copy and
-hands a copy-only file drop to Windows Shell. Hold the mouse button during
-preparation. Release or Escape during preparation cancels without sending files
-to the target. Staging is removed once the synchronous drop returns. Archive
+hands a copy-only file drop to Windows Shell. In the window, releasing over
+a valid target commits the destination before preparation. For external drops,
+hold the button during preparation. Early release or Escape cancels preparation.
+Staging is removed once the synchronous drop returns. Archive
 members that require an interactive password or memory prompt can be copied
 through the clipboard or explicitly extracted.
 Remaining upstream settings and the localization, accessibility and display
@@ -238,6 +243,10 @@ recorded blocker. Blocked/missing capabilities prevent claiming full parity.
 
 ## 7. Distribution and Explorer integration
 
+Unsigned portable ZIP and per-user MSI available. The classic Explorer
+extension, Open With registration and upgrade tests are implemented. Clean
+desktop Explorer acceptance on Windows 10 and 11 remains open.
+
 - Complete product/executable branding, portable/installable packaging,
   required helpers/codecs/SFX/language/help assets and original notices.
 - Implement associations and Explorer quick actions without requiring the main
@@ -253,6 +262,9 @@ Completion: distribution and Explorer entry points work without depending on
 the developer machine or another installation of 7-Zip.
 
 ## 8. Release validation
+
+Local Windows 11 checks and Windows Server 2022 CI cover the main workflows
+and package lifecycle. See [the report](RELEASE-VALIDATION.md) for limits.
 
 - Run the full applicable regression record against the pinned upstream, with
   backend/version, build, environment and evidence recorded for each result.
@@ -275,10 +287,8 @@ into the design. Stages 4-6 expand the proven foundation by complete workflows.
 Testing, accessibility and visual review occur in each stage; stage 8 is the
 final integration pass, not their first occurrence.
 
-Stage 2 composition has been approved. Stage 3 now proves the accepted stack
-and records ABI, operation-route, process and deployment decisions before
-expanding the implementation. Its current evidence and remaining work are in
-[WINUI-SLICE.md](WINUI-SLICE.md).
+Stage 2 composition was approved. The [working slice](WINUI-SLICE.md)
+records the original stack, operation and deployment decisions.
 Keep changes reviewable and retain baseline comparison evidence. This document
 does not authorize merges, installation/registration on the user's system,
 publication or release. No calendar estimates are asserted before the main

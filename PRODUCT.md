@@ -19,7 +19,7 @@ composition, control placement or sequences of dialogs. The macOS Arkvello
 example demonstrates this freedom; Windows has its own platform-specific design.
 On 2026-11-16 the user selected C# + WinUI 3 for application-owned UI, retaining
 existing C++ services. See [decision 0001](docs/decisions/0001-ui-stack.md).
-Exact ABI, process placement and deployment remain evidence gates for stage 3.
+See [current validation and outstanding parity work](docs/RELEASE-VALIDATION.md).
 
 ## Interface constraints
 
@@ -43,8 +43,8 @@ Exact ABI, process placement and deployment remain evidence gates for stage 3.
   belong to [DESIGN.md](DESIGN.md); native coverage is recorded per surface.
 - Treat Windows-owned dialogs and shell extensions as integration surfaces;
   their exact rendering is not fully controlled by this application.
-- Explorer quick actions without opening the main window remain in scope;
-  their registration and full behavior need separate implementation/validation.
+- Explorer quick actions run without opening a file browser. The per-user
+  MSI registers the classic context menu and Open With capabilities.
 
 ## Operation execution policy
 

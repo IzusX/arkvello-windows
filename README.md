@@ -3,16 +3,14 @@
 A fork of the official [7-Zip](https://www.7-zip.org/) File Manager, intended to
 preserve its functionality and familiar workflow while modernizing the interface
 for Windows 11. The current client uses C# + WinUI 3 with retained C++ archive
-services. Its technical slice browses real folders and nested archives, extracts
-exact native items, handles prompts and demonstrates safe editor update-back.
-A self-contained development folder is built with `scripts/publish-winui.ps1`.
-Stage 4 has started with filesystem copy/move, inline rename, create/delete and
-StorageItems clipboard/drag integration. See [its validation and remaining work](docs/STAGE4-VALIDATION.md).
-Stage 3 acceptance remains pending; this is not a complete FM replacement.
-The earlier Win32 styling prototype and its unresolved interaction defects are
-documented separately and are not the current UI implementation.
-See [running it and remaining gates](docs/WINUI-SLICE.md) and the
-[revised product brief](PRODUCT.md).
+services. The Russian-language x64 prerelease includes two panels, nested
+archives, compression and extraction, editing, checksums and Explorer actions.
+
+Run `pwsh -NoProfile -File scripts/package-windows.ps1` from a Windows build
+environment to produce the per-user MSI and portable ZIP in `build/release`.
+For a portable launch, extract the entire ZIP and open `Arkvello.exe`.
+See [build requirements](docs/BUILDING.md) and [verified features, limitations
+and VM checks](docs/RELEASE-VALIDATION.md) before using this unsigned prerelease.
 
 This is the Windows project. [Arkvello for macOS](https://github.com/IzusX/arkvello)
 is developed in a separate repository.

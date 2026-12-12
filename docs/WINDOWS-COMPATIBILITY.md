@@ -24,7 +24,7 @@ x64 and Windows 11, including a clean machine:
 3. Solid background fallback, light/dark and actual contrast themes.
 4. Bundled icons, disabled/hover/focus, overflow and four list modes.
 5. DPI/text scaling, keyboard/screen reader and long paths.
-6. Future installer, Explorer integration and associations when implemented.
+6. [Installer lifecycle, Explorer integration and associations](RELEASE-VALIDATION.md).
 
 Windows 10 support remains a target, not a completed compatibility certification.
 
@@ -35,6 +35,5 @@ DOTNET_ROOT. This does not establish a clean-machine or Windows 10 run.
 
 The stage 4 filesystem increment retains the 19041 x64 minimum. Its Shell delete
 route uses IFileOperation on an STA thread and flags available since Windows 8;
-copy/move reuses the pinned upstream provider. Clipboard and drag use Windows
-StorageItems. Windows 10 execution, Explorer interoperability and cloud/link
+copy/move reuses the pinned upstream provider. File drags now use OLE and Shell drop targets. Windows 10 execution, Explorer interoperability and cloud/link
 semantics still need their dedicated acceptance cases.

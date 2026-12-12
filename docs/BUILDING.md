@@ -1,6 +1,9 @@
 # Windows x64 development build
 
-For the current WinUI application, use [WINUI-SLICE.md](WINUI-SLICE.md).
+For the WinUI application, see the [build prerequisites](WINUI-SLICE.md) and
+[packaging, tests and clean-machine checklist](RELEASE-VALIDATION.md).
+Run `pwsh -NoProfile -File scripts/package-windows.ps1` to build the client
+and both x64 packages. This restores WiX 5.0.2 under `build/wix`.
 PowerShell 7 command `./scripts/publish-winui.ps1` builds the self-contained
 development folder at `build/portable-x64/`; keep that entire folder together.
 The script includes generated PRI/XBF resources, app-local .NET/WinAppSDK,
