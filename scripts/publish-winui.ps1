@@ -12,6 +12,8 @@ try {
         & ./scripts/build-native-bridge.cmd
         if ($LASTEXITCODE -ne 0) { throw 'Native build failed.' }
     }
+    & ./scripts/build-shell.cmd
+    if ($LASTEXITCODE -ne 0) { throw 'Shell extension build failed.' }
     $project = 'src/Arkvello.WinUI/Arkvello.WinUI.csproj'
     & dotnet restore $project --locked-mode --source https://api.nuget.org/v3/index.json -p:SelfContained=true
     if ($LASTEXITCODE -ne 0) { throw 'Portable dependency restore failed.' }
@@ -28,6 +30,14 @@ try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
         Copy-Item -LiteralPath $resource.FullName -Destination $destination -Force
     }
+    # The unpackaged Windows App SDK also needs the MSVC runtime on a clean PC.
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+        Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
+    if (!$crt) { throw 'Missing Visual C++ x64 redistributable files.' }
+    Copy-Item "$($crt.FullName)\*.dll" -Destination $output -Force
+    Copy-Item -LiteralPath 'build\shell\Arkvello.Shell.dll' -Destination $output -Force
     $runtime = (Get-Content (Join-Path $output 'Arkvello.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object name -EQ 'Microsoft.NETCore.App'
     $runtimeNotices = Join-Path $output 'Licenses/DotNET'
     New-Item -ItemType Directory -Path $runtimeNotices -Force | Out-Null
@@ -45,7 +55,7 @@ try {
             foreach ($notice in $notices) { Copy-Item -LiteralPath $notice.FullName -Destination $destination -Force }
         }
     }
-    foreach ($file in 'Arkvello.exe','Arkvello.dll','Arkvello.Native.dll','7z.dll','7z.sfx','coreclr.dll','hostfxr.dll','Microsoft.UI.Xaml.dll','Arkvello.pri','App.xbf','MainWindow.xbf','Assets/Fluent/Icons.xbf','License.txt','Licenses/DotNET/THIRD-PARTY-NOTICES.TXT') {
+    foreach ($file in 'Arkvello.exe','Arkvello.dll','Arkvello.Native.dll','7z.dll','7z.sfx','Arkvello.Shell.dll','Assets/Arkvello.ico','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','coreclr.dll','hostfxr.dll','Microsoft.UI.Xaml.dll','Arkvello.pri','App.xbf','MainWindow.xbf','Assets/Fluent/Icons.xbf','License.txt','Licenses/DotNET/THIRD-PARTY-NOTICES.TXT') {
         if (!(Test-Path -LiteralPath (Join-Path $output $file))) { throw "Portable payload incomplete: $file" }
     }
     $manifestPath = Join-Path $output 'payload-manifest.json'

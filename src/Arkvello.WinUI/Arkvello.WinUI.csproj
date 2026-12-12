@@ -11,6 +11,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets\Arkvello.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Arkvello</AssemblyName>
     <Product>Arkvello for Windows</Product>
@@ -20,6 +21,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Assets\Arkvello.ico" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Help.txt" LogicalName="Arkvello.Help.txt" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
   </ItemGroup>

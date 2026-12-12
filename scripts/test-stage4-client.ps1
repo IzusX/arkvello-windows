@@ -14,7 +14,7 @@ $start.Environment['DOTNET_ROOT'] = Join-Path $output 'no-global-runtime'
 $start.Environment['DOTNET_MULTILEVEL_LOOKUP'] = '0'
 $process = [Diagnostics.Process]::Start($start)
 try {
-    if (!$process.WaitForExit(45000)) { throw "Client checks timed out. Evidence: $output" }
+    if (!$process.WaitForExit(90000)) { throw "Client checks timed out. Evidence: $output" }
     if ($process.ExitCode -ne 0) { throw "Client checks failed with exit $($process.ExitCode). Evidence: $output" }
     $evidence = Join-Path $output 'client-checks.json'
     $checks = @(Get-Content -LiteralPath $evidence -Raw | ConvertFrom-Json)

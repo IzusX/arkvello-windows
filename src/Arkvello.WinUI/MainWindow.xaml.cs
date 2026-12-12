@@ -76,10 +76,16 @@ public sealed partial class MainWindow : Window
             ScaleMenu.Items.Add(item);
         }
         Title = "Arkvello";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Arkvello.ico"));
+        if (shellAction)
+        {
+            foreach (var child in Root.Children) child.Visibility = Visibility.Collapsed;
+            Title = "Arkvello — операция";
+        }
         AutomationProperties.SetLiveSetting(Notice, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
         AutomationProperties.SetName(progress, "Ход операции");
         AutomationProperties.SetLiveSetting(progressState, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1180, 780));
+        AppWindow.Resize(shellAction ? new(660, 690) : new(1180, 780));
         Root.ActualThemeChanged += (_, _) => RefreshColors();
         uiSettings.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(RefreshColors);
         uiSettings.TextScaleFactorChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -137,6 +143,11 @@ public sealed partial class MainWindow : Window
         allowFolderWatches = !args.Any(arg => arg is "--verify-stage3" or "--verify-stage4" or "--measure-list" or "--verify-preferences");
         var xamlRoot = Root.XamlRoot;
         double scale = xamlRoot.RasterizationScale;
+        if (shellAction)
+        {
+            await LaunchShellAction(args);
+            return;
+        }
         RestoreWindowBounds(scale);
         initialWindowPreferences = System.Text.Json.JsonSerializer.Serialize(CaptureWindowPreferences(windowPreferences.TwoPanels));
         xamlRoot.Changed += (_, _) =>
@@ -918,6 +929,7 @@ public sealed partial class MainWindow : Window
             // Detach reusable controls before the next operation's content is built.
             body.Children.Clear(); buttons.Children.Clear(); busy = false; UpdateStatus();
         }
+        if (shellAction && result?.Succeeded != true) Environment.ExitCode = result?.Cancelled == true ? 255 : 2;
         if (closing) { Close(); return result; }
         if (showResult && result != null && (showSuccess || !result.Succeeded) && !(quietNotArchive && result.HResult == 1))
         {
@@ -1168,6 +1180,7 @@ public sealed partial class MainWindow : Window
     }
     private async void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (shellAction) return;
         if (suppressRenameKeyRelease && e.Key is VirtualKey.Enter or VirtualKey.Escape) { e.Handled = true; return; }
         if (busy || configuring || renameBox != null) return;
         bool alt = KeyDown(VirtualKey.Menu), ctrl = KeyDown(VirtualKey.Control), shift = KeyDown(VirtualKey.Shift);
@@ -1247,6 +1260,7 @@ public sealed partial class MainWindow : Window
     {
         // Rename replaces/removes its focused editor before key release. Keep
         // that release from activating a new row or WinUI's fallback menu focus.
+        if (shellAction) return;
         if (suppressRenameKeyRelease && e.Key is VirtualKey.Enter or VirtualKey.Escape)
         { suppressRenameKeyRelease = false; e.Handled = true; return; }
         if (!SelectionReady || KeyDown(VirtualKey.Control) || KeyDown(VirtualKey.Shift)) return;

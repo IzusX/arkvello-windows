@@ -105,6 +105,11 @@ public sealed partial class MainWindow
         }, showSuccess: false, delayProgress: true, cancellationMessage: "Расчёт контрольных сумм остановлен.");
         if (closing || result?.Succeeded != true || summary == null) return;
 
+        await ShowHashSummary(summary);
+    }
+
+    private async Task ShowHashSummary(FileHashSummary summary)
+    {
         bool singleFile = summary.Files == 1 && summary.Folders == 0;
         var lines = new List<string>
         {

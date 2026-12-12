@@ -198,6 +198,41 @@ public sealed partial class MainWindow
         {
             for (int i = 0; (busy || configuring || currentDialog != null) && i < 160; ++i) await Task.Delay(25);
         }
+        var helpTask = ShowHelp();
+        var help = await WaitForDialog("Работа с Arkvello");
+        record("offline help contains archive and panel shortcuts", FindControls<TextBlock>(help).Any(t => t.Text.Contains("F9")));
+        InvokeDialogButton(help, "Закрыть");
+        await helpTask;
+
+        string shell = Directory.CreateDirectory(Path.Combine(fixture, "Explorer & файлы")).FullName;
+        string[] selection = [Path.Combine(shell, "первый [1].txt"), Path.Combine(shell, "second & 100%.txt")];
+        foreach (string path in selection) File.WriteAllText(path, Path.GetFileName(path));
+        async Task ShellCheck(string verb, params string[] paths)
+        {
+            var operation = RunShellAction(verb, paths);
+            InvokeDialogButton(await WaitForDialog("Операция завершена"), "Закрыть");
+            await operation;
+        }
+        await ShellCheck("7z", selection);
+        string created = Path.Combine(shell, "Explorer & файлы.7z");
+        await ShellCheck("test", created);
+        await ShellCheck("to", created);
+        record("Explorer 7z creates, tests and extracts the exact two selected files", selection.All(path =>
+            File.ReadAllText(Path.Combine(shell, "Explorer & файлы", Path.GetFileName(path))) == File.ReadAllText(path)));
+        await ShellCheck("zip", selection[0]);
+        string unpack = Directory.CreateDirectory(Path.Combine(shell, "unpack")).FullName;
+        string moved = Path.Combine(unpack, "test.zip");
+        File.Move(Path.ChangeExtension(selection[0], ".zip"), moved);
+        await ShellCheck("here", moved);
+        record("Explorer ZIP and Extract Here preserve the full Unicode name and contents",
+            File.ReadAllText(Path.Combine(unpack, Path.GetFileName(selection[0]))) == File.ReadAllText(selection[0]));
+        await ShellCheck("checksum", selection);
+        await ShellCheck("verify", Path.Combine(shell, "checksums.sha256"));
+        record("Explorer creates and verifies a multi-file checksum manifest", File.Exists(Path.Combine(shell, "checksums.sha256")));
+        try { await RunShellAction("zip", [selection[0], moved]); record("mixed folders rejected", false); }
+        catch (IOException) { record("Explorer rejects mixed folders before creating an output", true); }
+        record("dot names cannot escape the extraction folder", ExtractedFolderName("...zip") == "Archive");
+
         string folder = Directory.CreateDirectory(Path.Combine(fixture, "archive-commands")).FullName;
         string input = Path.Combine(folder, "файл Ω.txt");
         File.WriteAllText(input, "stage 5 file bytes");
@@ -621,17 +656,18 @@ public sealed partial class MainWindow
             await cancelled;
             record("a cancelled archive drag never hands files to the Shell", !handedOff &&
                 (!Directory.Exists(work) || !Directory.EnumerateFileSystemEntries(work).Any()));
-            var target = recipient.List;
-            var folderItem = recipient.Entries.Single(entry => entry.FullPath == destination);
-            target.ScrollIntoView(folderItem);
-            target.UpdateLayout();
-            if (target.ContainerFromItem(folderItem) is not FrameworkElement row || shellDrag == null)
-                throw new InvalidOperationException("Could not locate the archive drag target.");
-            var point = row.TransformToVisual(WindowHost).TransformPoint(new(28, row.ActualHeight / 2));
-            double scale = WindowHost.XamlRoot.RasterizationScale;
             await DragArchiveSelection(session, "", choices, catalog, data =>
             {
                 record("archive drag publishes a real Shell file-drop object", ShellFileDrag.ContainsFiles(data));
+                // Staging can change the layout. Aim at the row visible at handoff.
+                var target = recipient.List;
+                var folderItem = recipient.Entries.Single(entry => entry.FullPath == destination);
+                target.ScrollIntoView(folderItem);
+                WindowHost.UpdateLayout();
+                if (target.ContainerFromItem(folderItem) is not FrameworkElement row || shellDrag == null)
+                    throw new InvalidOperationException("Could not locate the archive drag target.");
+                var point = row.TransformToVisual(WindowHost).TransformPoint(new(28, row.ActualHeight / 2));
+                double scale = WindowHost.XamlRoot.RasterizationScale;
                 shellDrag.DropForVerification(data, new(point.X * scale, point.Y * scale), move: false);
             });
             record("Shell archive drop copies the Unicode file and nested folder",

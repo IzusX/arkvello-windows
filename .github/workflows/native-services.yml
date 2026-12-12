@@ -6,6 +6,13 @@ on:
     paths:
       - '.github/workflows/native-services.yml'
       - 'scripts/build-native*'
+      - 'scripts/build-shell.cmd'
+      - 'scripts/package-windows.ps1'
+      - 'scripts/test-installer.ps1'
+      - 'scripts/test-shell.ps1'
+      - 'packaging/**'
+      - 'src/Arkvello.Shell/**'
+      - 'tests/ShellChecks.cpp'
       - 'scripts/build-windows.cmd'
       - 'src/Arkvello.Native/**'
       - 'src/Arkvello.WinUI/**'
@@ -71,6 +78,12 @@ jobs:
           $checkExit = $LASTEXITCODE
           Get-Content build/stage4-file-checks.log
           exit $checkExit
+      - name: Verify per-user setup on disposable Windows runner
+        shell: pwsh
+        run: |
+          ./scripts/package-windows.ps1 -SkipBuild
+          ./scripts/package-windows.ps1 -SkipBuild -UpgradeFixture
+          ./scripts/test-installer.ps1
       - name: Upload service build and check evidence
         if: always()
         uses: actions/upload-artifact@v6

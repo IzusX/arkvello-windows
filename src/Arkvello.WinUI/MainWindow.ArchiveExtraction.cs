@@ -170,6 +170,7 @@ public sealed partial class MainWindow
         string name = Path.GetFileNameWithoutExtension(source);
         if (Path.GetExtension(source).Equals(".001", StringComparison.OrdinalIgnoreCase) && Path.HasExtension(name))
             name = Path.GetFileNameWithoutExtension(name);
-        return name.Length > 0 ? name : "Archive";
+        try { return FileSystemOperations.ValidateName(name); }
+        catch (ArgumentException) { return "Archive"; }
     }
 }

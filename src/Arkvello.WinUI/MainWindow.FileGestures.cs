@@ -40,11 +40,14 @@ public sealed partial class MainWindow
                 pane.List is not { } target || VisualChild<ScrollContentPresenter>(target) is not { } viewport ||
                 !BoundsIn(viewport, WindowHost).Contains(host)) continue;
 
-            foreach (var element in VisualTreeHelper.FindElementsInHostCoordinates(host, target))
-            {
-                if (element is SelectorItem row && target.ItemFromContainer(row) is FileEntry { IsDirectory: true } folder)
-                    return folder.FullPath;
-            }
+            // Hit-test realized rows in the same coordinate space as the viewport.
+            // A transparent cell or an icon being refreshed can have no XAML hit.
+            if (target.ItemsPanelRoot is { } panel)
+                foreach (var element in panel.Children)
+                    if (element is SelectorItem row && row.Visibility == Visibility.Visible &&
+                        BoundsIn(row, WindowHost).Contains(host) &&
+                        target.ItemFromContainer(row) is FileEntry { IsDirectory: true } folder)
+                        return folder.FullPath;
             return pane.Directory;
         }
         return null;

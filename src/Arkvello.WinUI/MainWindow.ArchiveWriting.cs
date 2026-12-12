@@ -24,12 +24,7 @@ public sealed partial class MainWindow
         var request = await ConfigureArchiveWrite(paths, selected.Length == 1 && !selected[0].IsDirectory,
             selected.All(item => (item.Attributes & FileAttributes.ReparsePoint) == 0));
         if (request == null || closing) { if (!closing) FocusFileList(); return; }
-        var result = await RunOperation(request.UpdateExisting ? "Обновление архива" : "Создание архива",
-            job => ArchiveWriting.Run(request, job, request.Volumes.Length == 0
-                ? archiveWorkFolder.Resolve(Path.GetFullPath(request.Destination)) : null), delayProgress: true,
-            cancellationMessage: request.DeleteSources
-                ? "Если архив уже сохранён, часть исходных файлов и папок могла остаться."
-                : "Запись архива отменена до сохранения.");
+        var result = await WriteArchive(request);
         string output = request.Destination + (request.Volumes.Length > 0 ? ".001" : "");
         if (!closing && (result?.HResult == 0 || request.DeleteSources && File.Exists(output)))
         {
@@ -38,6 +33,14 @@ public sealed partial class MainWindow
                 await NavigateDirectory(OtherPanel, OtherFilesystemDirectory, remember: false, refresh: true);
         }
     }
+
+    private Task<ArchiveResult?> WriteArchive(ArchiveWriteRequest request) =>
+        RunOperation(request.UpdateExisting ? "Обновление архива" : "Создание архива",
+            job => ArchiveWriting.Run(request, job, request.Volumes.Length == 0
+                ? archiveWorkFolder.Resolve(Path.GetFullPath(request.Destination)) : null), showSuccess: !shellAction, delayProgress: true,
+            cancellationMessage: request.DeleteSources
+                ? "Если архив уже сохранён, часть исходных файлов и папок могла остаться."
+                : "Запись архива отменена до сохранения.");
 
     private async Task<ArchiveWriteRequest?> ConfigureArchiveWrite(string[] paths, bool oneFile, bool canDeleteSources)
     {
