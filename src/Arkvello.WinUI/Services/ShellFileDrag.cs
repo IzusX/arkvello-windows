@@ -125,19 +125,22 @@ public sealed class ShellFileDrag : IDisposable
         OleUninitialize();
     }
 
-    internal void DropForVerification(IDataObject data, Point clientPixels, bool move)
+    // Resolve the destination once at release. Staging an archive may change
+    // the layout before the Windows folder handler receives the file object.
+    internal void DropInWindow(IDataObject data, Point clientPixels, bool move, string? destination = null)
     {
+        var receiver = destination == null ? target : new Target(window, _ => destination, () => { });
         NativePoint screen = new() { X = (int)Math.Round(clientPixels.X), Y = (int)Math.Round(clientPixels.Y) };
-        if (!ClientToScreen(window, ref screen)) throw new InvalidOperationException("Could not place the test drop.");
-        uint effect = CopyOrMove, modifier = move ? 4u : 8u; // MK_SHIFT, MK_CONTROL
+        if (!ClientToScreen(window, ref screen)) throw new InvalidOperationException("Не удалось определить положение указателя.");
+        uint effect = move ? CopyOrMove : 1u, modifier = move ? 4u : 8u; // MK_SHIFT, MK_CONTROL
         try
         {
-            Marshal.ThrowExceptionForHR(target.DragEnter(data, modifier | 1, screen, ref effect));
-            if (effect == 0) throw new InvalidOperationException("Shell declined the test drop.");
-            effect = CopyOrMove;
-            Marshal.ThrowExceptionForHR(target.Drop(data, modifier, screen, ref effect));
+            Marshal.ThrowExceptionForHR(receiver.DragEnter(data, modifier | 1, screen, ref effect));
+            if (effect == 0) throw new InvalidOperationException("Windows не разрешила перенос в эту папку.");
+            effect = move ? CopyOrMove : 1u;
+            Marshal.ThrowExceptionForHR(receiver.Drop(data, modifier, screen, ref effect));
         }
-        finally { target.DragLeave(); }
+        finally { receiver.DragLeave(); }
     }
 
     private sealed class Target(nint window, Func<Point, string?> resolveFolder, Action dropped) : IDropTarget

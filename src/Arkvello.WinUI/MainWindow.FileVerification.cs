@@ -619,7 +619,7 @@ public sealed partial class MainWindow
                 bool moving = source == move;
                 string expected = Path.Combine(destination, Path.GetFileName(source));
                 var data = ShellFileDrag.CreateData(sources, [source]);
-                try { shellDrag.DropForVerification(data, pixels, moving); }
+                try { shellDrag.DropInWindow(data, pixels, moving); }
                 finally { System.Runtime.InteropServices.Marshal.ReleaseComObject(data); }
                 for (int i = 0; i < 60 && (!File.Exists(expected) || moving && File.Exists(source)); ++i)
                     await Task.Delay(25);
@@ -675,7 +675,7 @@ public sealed partial class MainWindow
                     throw new InvalidOperationException("Could not locate the archive drag target.");
                 var point = row.TransformToVisual(WindowHost).TransformPoint(new(28, row.ActualHeight / 2));
                 double scale = WindowHost.XamlRoot.RasterizationScale;
-                shellDrag.DropForVerification(data, new(point.X * scale, point.Y * scale), move: false);
+                shellDrag.DropInWindow(data, new(point.X * scale, point.Y * scale), move: false);
             });
             record("Shell archive drop copies the Unicode file and nested folder",
                 File.ReadAllText(Path.Combine(destination, "один Ω.txt")) == "one" &&

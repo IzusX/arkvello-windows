@@ -64,30 +64,38 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void StartFileDrag(PanelState pane, FileEntry[] files)
+    private sealed record LocalDrop(Point Pixels, string Folder, bool Move);
+
+    private async void StartFileDrag(PanelState pane, FileEntry[] files, LocalDrop? drop = null)
     {
-        if (shellDrag == null || fileDragInProgress || !SelectionReady || pane != activePanel) return;
+        if (shellDrag == null || fileDragInProgress || !SelectionReady || pane != activePanel ||
+            files.Length == 0 || !pane.Entries.Contains(files[0])) return;
         fileDragInProgress = true;
         try
         {
             if (pane.ArchiveSession is { } session && CopyCatalog is { } catalog)
-                await DragArchiveSelection(session, pane.ArchivePrefix, files, catalog);
+                await DragArchiveSelection(session, pane.ArchivePrefix, files, catalog, drop == null ? null :
+                    data => shellDrag.DropInWindow(data, drop.Pixels, move: false, drop.Folder));
             else if (FilesystemReady)
             {
                 var data = ShellFileDrag.CreateData(pane.Directory, files.Select(item => item.FullPath).ToArray());
-                try { shellDrag.Start(data); }
+                try
+                {
+                    if (drop == null) shellDrag.Start(data);
+                    else shellDrag.DropInWindow(data, drop.Pixels, drop.Move, drop.Folder);
+                }
                 finally { Marshal.ReleaseComObject(data); }
             }
         }
-        catch (COMException error) { ShowError("Не удалось перетащить файлы: " + error.Message); }
+        catch (Exception error) { ShowError("Не удалось перетащить файлы: " + error.Message); }
         finally { fileDragInProgress = false; }
-        await RefreshAfterDrop();
+        if (!closing) await RefreshAfterDrop();
     }
 
     private async Task DragArchiveSelection(ArchiveSession session, string prefix, FileEntry[] files, TemporaryCopies catalog,
-        Action<System.Runtime.InteropServices.ComTypes.IDataObject>? verify = null)
+        Action<System.Runtime.InteropServices.ComTypes.IDataObject>? localDrop = null)
     {
-        if (verify == null && (!ShellFileDrag.PrimaryButtonDown || ShellFileDrag.EscapeDown)) return;
+        if (localDrop == null && (!ShellFileDrag.PrimaryButtonDown || ShellFileDrag.EscapeDown)) return;
         uint[] indices = ArchiveIndices(files);
         if (indices.Length == 0) return;
         var batch = new ArchiveTransferBatch();
@@ -102,9 +110,10 @@ public sealed partial class MainWindow
         };
         try
         {
-            if (verify == null) buttons.Start();
+            if (localDrop == null) buttons.Start();
             string label = files.Length == 1 ? files[0].Name : $"Элементов: {files.Length:N0}";
-            var result = await RunOperation("Подготовка перетаскивания. Удерживайте кнопку мыши", job =>
+            string title = localDrop == null ? "Подготовка перетаскивания. Удерживайте кнопку мыши" : "Копирование из архива";
+            var result = await RunOperation(title, job =>
                 batch.Prepare(session, indices, prefix, archiveWorkFolder.Resolve(session.RootPath), catalog, label, job, drag: true),
                 showSuccess: false, showResult: false, delayProgress: true);
             buttons.Stop();
@@ -120,7 +129,7 @@ public sealed partial class MainWindow
             try
             {
                 ShellFileDrag.RequireSynchronousDrop(data);
-                if (verify != null) verify(data);
+                if (localDrop != null) localDrop(data);
                 else shellDrag!.Start(data, copyOnly: true);
             }
             finally { Marshal.ReleaseComObject(data); }
@@ -146,6 +155,24 @@ public sealed partial class MainWindow
         Pointer? pointer = null;
         SelectorItem? pressedRow = null;
         FileEntry[] dragged = [];
+        Border? dragHint = null;
+        LocalDrop? Destination(Point host)
+        {
+            double scale = WindowHost.XamlRoot.RasterizationScale;
+            Point pixels = new(host.X * scale, host.Y * scale);
+            string? folder = ResolveDropFolder(pixels);
+            if (folder == null) return null;
+            bool move = false;
+            if (pane.ArchiveSession == null)
+            {
+                bool copy = KeyDown(VirtualKey.Control);
+                if (!copy && SameDirectory(folder, pane.Directory)) return null;
+                if (dragged.Any(f => f.IsDirectory && SameDirectory(f.FullPath, folder))) return null;
+                move = !copy && (KeyDown(VirtualKey.Shift) ||
+                    string.Equals(Path.GetPathRoot(folder), Path.GetPathRoot(pane.Directory), StringComparison.OrdinalIgnoreCase));
+            }
+            return new(pixels, folder, move);
+        }
         var initial = new HashSet<FileEntry>();
         var selected = new HashSet<FileEntry>();
         var bounds = new Dictionary<FileEntry, Rect>();
@@ -213,6 +240,13 @@ public sealed partial class MainWindow
             pressedRow = null;
             dragged = [];
             marquee = started = false;
+            if (dragHint != null)
+            {
+                WindowHost.Children.Remove(dragHint);
+                dragHint = null;
+                selectingWithMouse = false;
+                if (captured != null) target.ReleasePointerCapture(captured);
+            }
             if (!wasMarquee) return;
             selectingWithMouse = false;
             timer.Stop();
@@ -266,6 +300,9 @@ public sealed partial class MainWindow
                 dragged = target.SelectedItems.Contains(file) ? target.SelectedItems.Cast<FileEntry>().ToArray() : [file];
                 pressedRow = row;
                 pointer = e.Pointer;
+                // Keep receiving movement even if the next sample is over
+                // the other pane or already outside the application.
+                row.CapturePointer(e.Pointer);
                 return;
             }
 
@@ -281,7 +318,7 @@ public sealed partial class MainWindow
             e.Handled = true;
         }), true);
 
-        target.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+        void TrackPointer(object sender, PointerRoutedEventArgs e)
         {
             if (pointer?.PointerId != e.Pointer.PointerId || viewport == null) return;
             var point = e.GetCurrentPoint(viewport);
@@ -291,11 +328,41 @@ public sealed partial class MainWindow
             e.Handled = true;
             if (!marquee)
             {
+                Point host = e.GetCurrentPoint(WindowHost).Position;
+                if (new Rect(0, 0, WindowHost.ActualWidth, WindowHost.ActualHeight).Contains(host))
+                {
+                    if (!started)
+                    {
+                        // ListViewItem may own capture. Ignore its capture-lost event
+                        // while switching to the list for an in-window gesture.
+                        pointer = null;
+                        pressedRow?.ReleasePointerCapture(e.Pointer);
+                        if (!target.CapturePointer(e.Pointer)) { EndGesture(); return; }
+                        pointer = e.Pointer;
+                        started = selectingWithMouse = true;
+                        dragHint = new Border
+                        {
+                            IsHitTestVisible = false, CornerRadius = new(5), Padding = new(10, 6, 10, 6),
+                            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                            Background = new SolidColorBrush(uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background)),
+                            BorderBrush = new SolidColorBrush(uiSettings.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent)), BorderThickness = new(1),
+                            Child = new TextBlock { Foreground = new SolidColorBrush(uiSettings.GetColorValue(
+                                Windows.UI.ViewManagement.UIColorType.Foreground)), TextTrimming = TextTrimming.CharacterEllipsis,
+                                MaxWidth = 260 }
+                        };
+                        WindowHost.Children.Add(dragHint);
+                    }
+                    var destination = Destination(host);
+                    ((TextBlock)dragHint!.Child).Text = destination == null ? "Выберите папку" :
+                        (destination.Move ? "Переместить в " : "Копировать в ") + (Path.GetFileName(destination.Folder) is { Length: > 0 } name ? name : destination.Folder);
+                    dragHint.RenderTransform = new TranslateTransform { X = Math.Max(0, Math.Min(host.X + 14,
+                        WindowHost.ActualWidth - dragHint.ActualWidth)), Y = Math.Max(0, Math.Min(host.Y + 15, WindowHost.ActualHeight - 40)) };
+                    return;
+                }
                 var files = dragged;
                 var row = pressedRow;
                 EndGesture();
                 row?.ReleasePointerCapture(e.Pointer);
-                // Return to the dispatcher before entering OLE's modal loop.
                 DispatcherQueue.TryEnqueue(() => StartFileDrag(pane, files));
                 return;
             }
@@ -312,19 +379,45 @@ public sealed partial class MainWindow
                 timer.Start();
             }
             UpdateMarquee();
-        }), true);
+        }
 
         void FinishPointer(object sender, PointerRoutedEventArgs e)
         {
             if (pointer?.PointerId != e.Pointer.PointerId) return;
-            if (marquee && !started && !extend && e.GetCurrentPoint(target).Properties.PointerUpdateKind == Microsoft.UI.Input.PointerUpdateKind.LeftButtonReleased)
-                target.SelectedItems.Clear();
             EndGesture();
         }
-        target.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(FinishPointer), true);
+        void ReleasePointer(object sender, PointerRoutedEventArgs e)
+        {
+            if (pointer?.PointerId != e.Pointer.PointerId ||
+                e.GetCurrentPoint(target).Properties.PointerUpdateKind != Microsoft.UI.Input.PointerUpdateKind.LeftButtonReleased) return;
+            if (marquee && !started && !extend) target.SelectedItems.Clear();
+            var end = e.GetCurrentPoint(viewport).Position;
+            bool crossedThreshold = started || Math.Abs(end.X - start.X) >= threshold.Width ||
+                Math.Abs(end.Y - start.Y) >= threshold.Height;
+            LocalDrop? drop = crossedThreshold && !marquee && !ShellFileDrag.EscapeDown
+                ? Destination(e.GetCurrentPoint(WindowHost).Position) : null;
+            var files = dragged;
+            EndGesture();
+            if (drop == null) return;
+            e.Handled = true;
+            DispatcherQueue.TryEnqueue(() => StartFileDrag(pane, files, drop));
+        }
+        // WinUI can coalesce a fast drag into a press on one list and a
+        // release on another. Listen at their common ancestor during this view.
+        PointerEventHandler moveHandler = TrackPointer, releaseHandler = ReleasePointer;
+        target.Loaded += (_, _) =>
+        {
+            WindowHost.AddHandler(UIElement.PointerMovedEvent, moveHandler, true);
+            WindowHost.AddHandler(UIElement.PointerReleasedEvent, releaseHandler, true);
+        };
+        target.Unloaded += (_, _) =>
+        {
+            WindowHost.RemoveHandler(UIElement.PointerMovedEvent, moveHandler);
+            WindowHost.RemoveHandler(UIElement.PointerReleasedEvent, releaseHandler);
+            EndGesture();
+        };
         target.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(FinishPointer), true);
         target.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(FinishPointer), true);
-        target.Unloaded += (_, _) => EndGesture();
         target.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == VirtualKey.Escape && pointer != null) { EndGesture(); e.Handled = true; }
