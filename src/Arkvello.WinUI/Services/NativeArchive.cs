@@ -3,6 +3,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Arkvello.Services;
 
+public enum ArchiveOpenMode : uint { Automatic, Single, Parser }
 internal enum FileLinkKind : uint { Hard, SymbolicFile, SymbolicFolder, Junction, Wsl }
 
 public enum ArchiveEventKind : uint { Item = 1, Progress, Password, Overwrite, Issue, CurrentPath, Paused, Memory, Column, Property, WriteFormat, PublishBeforeDeleting, Detail, HashSummary, Digest, BenchmarkLog, BenchmarkSample }
@@ -188,10 +189,12 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
     public static (NativeArchive? Archive, ArchiveResult Result) Open(string path, ArchiveJob job)
         => Open(path, job, checksum: false);
 
-    internal static (NativeArchive? Archive, ArchiveResult Result) Open(string path, ArchiveJob job, bool checksum)
+    internal static (NativeArchive? Archive, ArchiveResult Result) Open(string path, ArchiveJob job, bool checksum, ArchiveOpenMode mode = ArchiveOpenMode.Automatic)
     {
         if (NativeApi.av_abi() != NativeApi.Abi) throw new InvalidOperationException("Unsupported Arkvello native ABI.");
-        int result = checksum ? NativeApi.av_open_checksum(path, job, out var value) : NativeApi.av_open(path, job, out value);
+        int result = checksum ? NativeApi.av_open_checksum(path, job, out var value) :
+            mode == ArchiveOpenMode.Automatic ? NativeApi.av_open(path, job, out value) :
+            NativeApi.av_open_mode(path, job, mode, out value);
         return (result == 0 ? new NativeArchive(value) : null, new(result, job.Issues));
     }
     public static (NativeArchive? Archive, ArchiveResult Result) OpenMemory(byte[] data, string name, ArchiveJob job)
@@ -272,7 +275,7 @@ public sealed class NativeArchive : SafeHandleZeroOrMinusOneIsInvalid
 
 internal static class NativeApi
 {
-    internal const uint Abi = 12;
+    internal const uint Abi = 13;
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_write_memory(string format, string method, uint level, uint threads, ulong dictionary,
         ulong xzBlock, ulong limit, uint percent, out ulong compression, out ulong decompression, out ulong budget);
@@ -304,6 +307,8 @@ internal static class NativeApi
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] internal static extern void av_job_memory_limit(ArchiveJob job, ulong bytes);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_open(string path, ArchiveJob job, out IntPtr session);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    internal static extern int av_open_mode(string path, ArchiveJob job, ArchiveOpenMode mode, out IntPtr session);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
     internal static extern int av_open_checksum(string path, ArchiveJob job, out IntPtr session);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]

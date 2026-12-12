@@ -27,8 +27,9 @@ public sealed partial class MainWindow
         if (!CanExtractOrTest) return;
         var session = archiveSession;
         var items = (explicitItems ?? list.SelectedItems.Cast<FileEntry>()).ToArray();
-        if (items.Length == 0 && session != null) items = entries.ToArray();
-        uint[] indices = session == null ? [] : ArchiveIndices(items);
+        uint[] indices = session == null ? [] : items.Length > 0 ? ArchiveIndices(items) :
+            session.Entries.Where(e => e.Path.Replace('\\', '/').StartsWith(archivePrefix, StringComparison.Ordinal)
+                && e.Path.Length > archivePrefix.Length).Select(e => e.Index).Order().ToArray();
         string[] files = session != null ? [] : OperatedFiles().Select(e => e.FullPath).ToArray();
         var request = new ExtractionRequest("", new(), null, false, false);
         if (!test)

@@ -7,9 +7,9 @@ namespace Arkvello;
 
 public sealed partial class MainWindow
 {
-    private sealed record FavoriteMember(uint Index, string Path);
+    private sealed record FavoriteMember(uint Index, string Path, ArchiveOpenMode Mode = ArchiveOpenMode.Automatic);
     // A null chain is a filesystem folder. An empty chain is the root archive.
-    private sealed record FavoriteLocation(string Path, string Prefix = "", FavoriteMember[]? Chain = null);
+    private sealed record FavoriteLocation(string Path, string Prefix = "", FavoriteMember[]? Chain = null, ArchiveOpenMode Mode = ArchiveOpenMode.Automatic);
     private readonly FavoriteLocation?[] favorites = new FavoriteLocation?[10];
 
     private void RestoreFavorites(FavoriteLocation?[]? saved)
@@ -73,12 +73,13 @@ public sealed partial class MainWindow
             return;
         }
         var chain = new Stack<FavoriteMember>();
-        for (var level = archiveSession; level.Parent is { } parent; level = parent)
+        var level = archiveSession;
+        for (; level.Parent is { } parent; level = parent)
         {
             uint index = level.ParentIndex!.Value;
-            chain.Push(new(index, parent.Entries.Single(item => item.Index == index).Path));
+            chain.Push(new(index, parent.Entries.Single(item => item.Index == index).Path, level.Mode));
         }
-        SetFavorite(slot, new(archiveSession.RootPath, archivePrefix, [.. chain]));
+        SetFavorite(slot, new(archiveSession.RootPath, archivePrefix, [.. chain], level.Mode));
     }
 
     private void SetFavorite(int slot, FavoriteLocation? location)
@@ -111,7 +112,7 @@ public sealed partial class MainWindow
         {
             var result = await RunOperation("Открытие избранного", job =>
             {
-                var opened = job.OpenWithPasswordRetry(() => ArchiveSession.Open(target.Path, job));
+                var opened = job.OpenWithPasswordRetry(() => ArchiveSession.Open(target.Path, job, mode: target.Mode));
                 if (opened.Value is { } root) levels.Add(root);
                 if (!opened.Result.Succeeded || opened.Value == null) return opened.Result;
                 foreach (var member in target.Chain)
@@ -124,7 +125,7 @@ public sealed partial class MainWindow
                     string path = entry.Path.Replace('\\', '/');
                     string folder = path[..(path.LastIndexOf('/') + 1)];
                     string work = archiveWorkFolder.Resolve(target.Path);
-                    var nested = job.OpenWithPasswordRetry(() => parent.OpenChild(entry.Index, job, folder, work));
+                    var nested = job.OpenWithPasswordRetry(() => parent.OpenChild(entry.Index, job, folder, work, member.Mode));
                     if (nested.Value is { } child) levels.Add(child);
                     if (!nested.Result.Succeeded || nested.Value == null) return nested.Result;
                 }

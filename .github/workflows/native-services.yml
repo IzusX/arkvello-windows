@@ -9,6 +9,7 @@ on:
       - 'scripts/build-shell.cmd'
       - 'scripts/package-windows.ps1'
       - 'scripts/test-installer.ps1'
+      - 'scripts/test-packages.ps1'
       - 'scripts/test-shell.ps1'
       - 'packaging/**'
       - 'src/Arkvello.Shell/**'
@@ -82,6 +83,7 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/package-windows.ps1 -SkipBuild
+          ./scripts/test-packages.ps1
           ./scripts/package-windows.ps1 -SkipBuild -UpgradeFixture
           ./scripts/test-installer.ps1
       - name: Upload service build and check evidence

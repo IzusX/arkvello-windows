@@ -427,6 +427,21 @@ try
         }
         finally { hashJob.Cancel(); try { hashing.GetAwaiter().GetResult(); } catch (OperationCanceledException) { } }
     }
+    // The upstream # parser deliberately declines a single intact archive.
+    var fragment = Path.Combine(root, "fragment.7z");
+    Check("create parser input", Original7Zip("a", fragment, Path.Combine(input, "another.txt")) == 0);
+    var segment = File.ReadAllBytes(fragment);
+    string composite = Path.Combine(root, "two-archives.bin");
+    File.WriteAllBytes(composite, [.. segment, .. segment]);
+    Check("original parser accepts concatenated archives", Original7Zip("l", "-t#", composite) == 0);
+    foreach (var mode in new[] { ArchiveOpenMode.Single, ArchiveOpenMode.Parser })
+    {
+        using var modeJob = new ArchiveJob(_ => new());
+        var opened = ArchiveSession.Open(mode == ArchiveOpenMode.Single ? fragment : composite, modeJob, mode: mode);
+        using var session = opened.Session;
+        Check("Open Inside " + mode + " uses the native 7-Zip mode",
+            opened.Result.Succeeded && session?.Mode == mode && session.Entries.Count == (mode == ArchiveOpenMode.Single ? 1 : 2));
+    }
     using var arc = Open("sample.7z");
     var items = arc.ReadEntries();
     Check("typed Unicode item identity", items.Any(e => e.Path == "точный [1].txt" && e.Size > 0));

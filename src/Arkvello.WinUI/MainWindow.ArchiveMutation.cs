@@ -6,7 +6,7 @@ namespace Arkvello;
 
 public sealed partial class MainWindow
 {
-    private bool CanDeleteArchiveItems => SelectionReady && archive is { CanDeleteItems: true } &&
+    private bool CanDeleteArchiveItems => SelectionReady && archiveSession?.HasExplicitMode != true && archive is { CanDeleteItems: true } &&
         (list.SelectedItems.Count > 0 || CurrentItem() != null);
 
     private async Task DeleteArchiveItems()

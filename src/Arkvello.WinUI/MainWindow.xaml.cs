@@ -373,7 +373,7 @@ public sealed partial class MainWindow : Window
         // ListViewItem consumes Enter in its native KeyDown handling. Handle
         // navigation in the preview phase so one Enter opens the focused item.
         FileEntry? pendingOpen = null;
-        bool pendingProperties = false;
+        bool pendingProperties = false, pendingOutside = false;
         list.PreviewKeyDown += async (_, e) =>
         {
             if (this.list != list || busy || configuring || renameBox != null) return;
@@ -386,6 +386,7 @@ public sealed partial class MainWindow : Window
                     pendingProperties = true;
                     return;
                 }
+                pendingOutside = KeyDown(VirtualKey.Shift) && !KeyDown(VirtualKey.Control) && !KeyDown(VirtualKey.Menu);
                 FileEntry? focused = null;
                 // A focused container need not be selected or have the item as
                 // its DataContext. Resolve the routed source through its owner.
@@ -410,7 +411,11 @@ public sealed partial class MainWindow : Window
             var item = pendingOpen; pendingOpen = null;
             // Finish the key gesture before replacing its focused control or
             // opening a dialog; the release must not activate a new surface.
-            if (!busy && !configuring && ReferenceEquals(this.list, list)) await OpenItem(item);
+            if (!busy && !configuring && ReferenceEquals(this.list, list))
+            {
+                if (pendingOutside && !item.IsDirectory) await OpenOutside(item);
+                else await OpenItem(item);
+            }
         };
         AutomationProperties.SetName(list, pane.Label + ": файлы");
         AutomationProperties.SetAutomationId(list, pane.Index == 0 ? "FileList" : "RightFileList");
@@ -692,14 +697,14 @@ public sealed partial class MainWindow : Window
         finally { busy = false; UpdateStatus(); if (closing) Close(); }
     }
 
-    private async Task<ArchiveResult?> OpenArchive(string path, bool remember, bool quietNotArchive = false, bool captureSource = false)
+    private async Task<ArchiveResult?> OpenArchive(string path, bool remember, bool quietNotArchive = false, bool captureSource = false, ArchiveOpenMode mode = ArchiveOpenMode.Automatic)
     {
         ArchiveSession? candidate = null;
         var selectedProperties = SelectedProperties;
         var loadedProperties = new Dictionary<uint, IReadOnlyDictionary<uint, ArchiveProperty>>();
         var result = await RunOperation("Открытие архива", job =>
         {
-            var opened = job.OpenWithPasswordRetry(() => ArchiveSession.Open(path, job, captureSource));
+            var opened = job.OpenWithPasswordRetry(() => ArchiveSession.Open(path, job, captureSource, mode));
             candidate = opened.Value;
             return candidate != null && opened.Result.Succeeded ? LoadSessionColumns(candidate, selectedProperties, job, loadedProperties) : opened.Result;
         }, showSuccess: false, quietNotArchive: quietNotArchive, delayProgress: true);
@@ -730,7 +735,32 @@ public sealed partial class MainWindow : Window
         pane.Properties.Clear();
     }
 
-    private async Task OpenNestedArchive(FileEntry item)
+    private void OnFlatArchive(object sender, RoutedEventArgs e)
+    {
+        if (archiveSession == null || !SelectionReady) return;
+        activePanel.FlatArchive = FlatArchiveMenu.IsChecked;
+        ShowArchiveFolder();
+    }
+
+    private async void OnOpenInside(object sender, RoutedEventArgs e)
+    {
+        var mode = ((sender as FrameworkElement)?.Tag as string) switch
+        {
+            "Single" => ArchiveOpenMode.Single,
+            "Parser" => ArchiveOpenMode.Parser,
+            _ => ArchiveOpenMode.Automatic
+        };
+        await OpenInside(mode);
+    }
+
+    private async Task OpenInside(ArchiveOpenMode mode)
+    {
+        if (!SelectionReady || CurrentItem() is not { IsDirectory: false } item) return;
+        if (archiveSession == null) await OpenArchive(item.FullPath, true, mode: mode);
+        else await OpenNestedArchive(item, mode, insideOnly: true);
+    }
+
+    private async Task OpenNestedArchive(FileEntry item, ArchiveOpenMode mode = ArchiveOpenMode.Automatic, bool insideOnly = false)
     {
         if (archiveSession == null || item.ArchiveIndex is not { } index) return;
         var parent = archiveSession;
@@ -741,10 +771,10 @@ public sealed partial class MainWindow : Window
         var result = await RunOperation("Открытие вложенного архива", job =>
         {
             string work = archiveWorkFolder.Resolve(parent.RootPath);
-            var opened = job.OpenWithPasswordRetry(() => parent.OpenChild(index, job, parentFolder, work));
+            var opened = job.OpenWithPasswordRetry(() => parent.OpenChild(index, job, parentFolder, work, mode));
             candidate = opened.Value;
             return candidate != null && opened.Result.Succeeded ? LoadSessionColumns(candidate, selectedProperties, job, loadedProperties) : opened.Result;
-        }, showSuccess: false, quietNotArchive: true, delayProgress: true);
+        }, showSuccess: false, quietNotArchive: !insideOnly, delayProgress: true);
         if (!closing && result?.HResult == 0 && candidate != null)
         {
             history.Push(CurrentLocation);
@@ -754,9 +784,7 @@ public sealed partial class MainWindow : Window
         else
         {
             candidate?.Dispose();
-            // Keep the slice's existing ordinary-file action until the editor
-            // lifecycle/commit UI is implemented. Only S_FALSE means not archive.
-            if (!closing && result?.HResult == 1) await Extract(false, [item]);
+            if (!insideOnly && !closing && result?.HResult == 1) await OpenOutside(item);
         }
         UpdateStatus();
     }
@@ -771,7 +799,8 @@ public sealed partial class MainWindow : Window
             string path = entry.Path.Replace('\\', '/');
             if (!path.StartsWith(archivePrefix, StringComparison.Ordinal)) continue;
             string tail = path[archivePrefix.Length..]; if (tail.Length == 0) continue;
-            int slash = tail.IndexOf('/');
+            if (activePanel.FlatArchive && entry.IsDirectory) continue;
+            int slash = activePanel.FlatArchive ? -1 : tail.IndexOf('/');
             if (slash >= 0 || entry.IsDirectory)
             {
                 string folder = slash >= 0 ? tail[..slash] : tail;
@@ -1113,7 +1142,7 @@ public sealed partial class MainWindow : Window
             if (target.Session?.Parent != null) continue;
             if (target.Session != null)
             {
-                var reopened = await OpenArchive(target.Path, false);
+                var reopened = await OpenArchive(target.Path, false, mode: target.Session.Mode);
                 if (!closing && reopened?.HResult == 0 && archiveSession?.RootPath == target.Path)
                 { archivePrefix = target.Prefix; ShowArchiveFolder(); }
             }
@@ -1132,7 +1161,7 @@ public sealed partial class MainWindow : Window
         // A child is an owned snapshot; refreshing its view keeps its native
         // identity and parent chain. Root refresh opens a new source session.
         if (archiveSession?.Parent != null) ShowArchiveFolder();
-        else if (archiveSession != null) await OpenArchive(archiveSession.RootPath, false);
+        else if (archiveSession != null) await OpenArchive(archiveSession.RootPath, false, mode: archiveSession.Mode);
         else if (directory.Length > 0) await NavigateDirectory(activePanel, directory, remember: false, refresh: true);
         if (closing) return;
         if (archiveSession != null && archivePrefix != prefix &&
@@ -1213,6 +1242,12 @@ public sealed partial class MainWindow : Window
         }
         if (FocusInActiveList())
         {
+            if (ctrl && !alt && !shift && e.Key == VirtualKey.PageDown)
+            {
+                e.Handled = true;
+                if (!e.KeyStatus.WasKeyDown) await OpenInside(ArchiveOpenMode.Automatic);
+                return;
+            }
             if (!alt && !ctrl && !shift && e.Key is VirtualKey.Divide or (VirtualKey)0xDC)
             {
                 e.Handled = true;

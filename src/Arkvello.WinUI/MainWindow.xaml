@@ -77,6 +77,12 @@
     <MenuBar x:Name="Menus" Background="Transparent" VerticalAlignment="Top">
       <MenuBarItem Title="Файл">
         <MenuFlyoutItem Text="Открыть архив…" Click="OnOpenArchive"/>
+        <MenuFlyoutItem x:Name="OpenInsideMenu" Text="Открыть внутри" KeyboardAcceleratorTextOverride="Ctrl+PgDn" Click="OnOpenInside"/>
+        <MenuFlyoutSubItem x:Name="OpenModeMenu" Text="Режим открытия">
+          <MenuFlyoutItem Text="Один уровень (*)" Tag="Single" Click="OnOpenInside"/>
+          <MenuFlyoutItem Text="Поиск вложенных данных (#)" Tag="Parser" Click="OnOpenInside"/>
+        </MenuFlyoutSubItem>
+        <MenuFlyoutItem x:Name="OpenOutsideMenu" Text="Открыть во внешней программе" KeyboardAcceleratorTextOverride="Shift+Enter" Click="OnOpenOutside"/>
         <MenuFlyoutItem x:Name="AddToArchiveMenu" Text="Добавить в архив…" Click="OnAddToArchive"/>
         <MenuFlyoutItem x:Name="ExtractMenu" Text="Извлечь…" Click="OnExtract"/>
         <MenuFlyoutItem x:Name="TestMenu" Text="Проверить" Click="OnTest"/>
@@ -122,6 +128,7 @@
         <MenuFlyoutItem Text="Мелкие значки" Tag="SmallIcons" Click="OnView"/>
         <MenuFlyoutItem Text="Крупные значки" Tag="LargeIcons" Click="OnView"/>
         <MenuFlyoutSeparator/>
+        <ToggleMenuFlyoutItem x:Name="FlatArchiveMenu" Text="Все файлы архива одним списком" Click="OnFlatArchive"/>
         <ToggleMenuFlyoutItem x:Name="TwoPanelsMenu" Text="Две панели" KeyboardAcceleratorTextOverride="F9" Click="OnTwoPanels"/>
         <MenuFlyoutItem Text="Обновить" Click="OnRefresh"/>
         <ToggleMenuFlyoutItem x:Name="AutoRefreshMenu" Text="Обновлять автоматически" Click="OnAutoRefresh"/>

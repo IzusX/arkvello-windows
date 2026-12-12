@@ -26,6 +26,10 @@ public sealed partial class MainWindow
         var menu = new MenuFlyout();
         var open = new MenuFlyoutItem { Text = "Открыть", KeyboardAcceleratorTextOverride = "Enter" };
         open.Click += async (_, _) => { if (CurrentItem() is { } item && !busy && !configuring) await OpenItem(item); };
+        var inside = new MenuFlyoutItem { Text = "Открыть внутри", KeyboardAcceleratorTextOverride = "Ctrl+PgDn" };
+        inside.Click += OnOpenInside;
+        var outside = new MenuFlyoutItem { Text = "Открыть во внешней программе", KeyboardAcceleratorTextOverride = "Shift+Enter" };
+        outside.Click += OnOpenOutside;
         var view = new MenuFlyoutItem { Text = "Просмотреть", KeyboardAcceleratorTextOverride = "F3" };
         view.Click += OnViewFile;
         var edit = new MenuFlyoutItem { Text = "Редактировать…", KeyboardAcceleratorTextOverride = "F4" };
@@ -52,7 +56,7 @@ public sealed partial class MainWindow
         var rename = new MenuFlyoutItem { Text = "Переименовать", KeyboardAcceleratorTextOverride = "F2" }; rename.Click += OnRename;
         var delete = new MenuFlyoutItem { Text = "Удалить…", KeyboardAcceleratorTextOverride = "Delete" }; delete.Click += OnDelete;
         var folder = new MenuFlyoutItem { Text = "Создать папку…", KeyboardAcceleratorTextOverride = "F7" }; folder.Click += OnNewFolder;
-        menu.Items.Add(open); menu.Items.Add(view); menu.Items.Add(edit); menu.Items.Add(diff);
+        menu.Items.Add(open); menu.Items.Add(inside); menu.Items.Add(outside); menu.Items.Add(view); menu.Items.Add(edit); menu.Items.Add(diff);
         menu.Items.Add(add); menu.Items.Add(extract); menu.Items.Add(test); menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(copy); menu.Items.Add(cut); menu.Items.Add(paste); menu.Items.Add(rename); menu.Items.Add(delete); menu.Items.Add(folder);
         menu.Items.Add(new MenuFlyoutSeparator()); menu.Items.Add(refresh); menu.Items.Add(columnsMenu); menu.Items.Add(hashes); menu.Items.Add(properties);
@@ -61,7 +65,8 @@ public sealed partial class MainWindow
             if (!ActivatePanel(pane)) return;
             var item = CurrentItem(); bool ready = !busy && !configuring;
             open.IsEnabled = ready && item != null;
-            view.IsEnabled = edit.IsEnabled = ready && CanLaunchItem(item);
+            inside.IsEnabled = outside.IsEnabled = view.IsEnabled = ready && CanLaunchItem(item);
+            edit.IsEnabled = view.IsEnabled && archiveSession?.HasExplicitMode != true;
             diff.IsEnabled = ComparePaths() != null;
             extract.IsEnabled = test.IsEnabled = CanExtractOrTest;
             add.IsEnabled = FilesystemReady && OperatedFiles().Length > 0;
@@ -123,7 +128,7 @@ public sealed partial class MainWindow
     private async Task EditCurrent()
     {
         var item = CurrentItem();
-        if (!SelectionReady || !CanLaunchItem(item)) return;
+        if (!SelectionReady || !CanLaunchItem(item) || archiveSession?.HasExplicitMode == true) return;
         if (archiveSession is not { } session)
         {
             try { LaunchExternal(editorCommand, item!.FullPath); }

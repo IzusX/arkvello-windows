@@ -40,6 +40,7 @@ public sealed partial class MainWindow
         public string View { get; set; } = "Details";
         public string Sort { get; set; } = "Name";
         public bool Descending { get; set; }
+        public bool FlatArchive { get; set; }
         public bool MarkMode { get; set; }
         public string TimePrecision { get; set; } = "M";
         public bool TimeUtc { get; set; }

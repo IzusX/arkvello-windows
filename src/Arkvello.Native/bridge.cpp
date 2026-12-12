@@ -585,7 +585,7 @@ HRESULT BindFlatFolder(Session &session, CMyComPtr<IFolderFolder> &folder, CAgen
 }
 }
 
-uint32_t av_abi() { return 12; }
+uint32_t av_abi() { return 13; }
 void *av_job_create(AvCallback callback, void *context) {
   try { return new Job{callback, context}; } catch (...) { return nullptr; }
 }
@@ -608,7 +608,7 @@ void av_job_memory_limit(void *value, uint64_t bytes) { static_cast<Job *>(value
 void av_close(void *value) { delete static_cast<Session *>(value); }
 
 static int32_t OpenService(const wchar_t *path, void *value, void **result, const Byte *bytes = nullptr, size_t size = 0,
-    bool checksum = false) {
+    bool checksum = false, uint32_t mode = 0) {
   if (!path || !value || !result) return E_INVALIDARG;
   *result = nullptr;
   try {
@@ -623,6 +623,8 @@ static int32_t OpenService(const wchar_t *path, void *value, void **result, cons
       COpenType type;
       type.FormatIndex = session->codecs->FindFormatForArchiveType(L"Hash");
       types.Add(type);
+    } else if (mode != 0) {
+      if (mode > 2 || !ParseOpenTypes(*session->codecs, mode == 1 ? L"*" : L"#", types)) return E_INVALIDARG;
     }
     CIntVector excluded;
     options.types = &types;
@@ -655,6 +657,9 @@ static int32_t OpenService(const wchar_t *path, void *value, void **result, cons
 }
 
 int32_t av_open(const wchar_t *path, void *value, void **result) { return OpenService(path, value, result); }
+int32_t av_open_mode(const wchar_t *path, void *value, uint32_t mode, void **result) {
+  return OpenService(path, value, result, nullptr, 0, false, mode);
+}
 int32_t av_open_checksum(const wchar_t *path, void *value, void **result) {
   return OpenService(path, value, result, nullptr, 0, true);
 }

@@ -35,7 +35,11 @@ public sealed partial class MainWindow
         MoveToButton.IsEnabled = MoveToMenu.IsEnabled = selected;
         DeleteButton.IsEnabled = DeleteMenu.IsEnabled = selected || CanDeleteArchiveItems;
         RenameMenu.IsEnabled = FilesystemReady && CurrentItem() != null;
-        ViewFileMenu.IsEnabled = EditFileMenu.IsEnabled = SelectionReady && CanLaunchItem(CurrentItem());
+        OpenInsideMenu.IsEnabled = OpenModeMenu.IsEnabled = OpenOutsideMenu.IsEnabled =
+            ViewFileMenu.IsEnabled = SelectionReady && CanLaunchItem(CurrentItem());
+        EditFileMenu.IsEnabled = ViewFileMenu.IsEnabled && archiveSession?.HasExplicitMode != true;
+        FlatArchiveMenu.IsEnabled = SelectionReady && archiveSession != null;
+        FlatArchiveMenu.IsChecked = archiveSession != null && activePanel.FlatArchive;
         CompareFileMenu.IsEnabled = ComparePaths() != null;
         SplitFileMenu.IsEnabled = CombineFileMenu.IsEnabled = FileForVolumes() != null;
         FileLinkMenu.IsEnabled = SingleFilesystemItem() != null;

@@ -146,6 +146,13 @@ public sealed partial class MainWindow
 
         await OpenArchive(archivePath, true);
         await OpenNestedArchive(entries.Single(item => item.Name == "nested Ω.zip"));
+        FlatArchiveMenu.IsChecked = true;
+        OnFlatArchive(FlatArchiveMenu, new RoutedEventArgs());
+        record("flat archive view keeps the session index and displays the full relative path",
+            entries.Single() is { Name: "папка Ω/file.txt", IsDirectory: false, ArchiveIndex: { } index } &&
+            archiveSession!.Entries.Single(e => e.Index == index).Path.Replace('\\', '/') == "папка Ω/file.txt");
+        FlatArchiveMenu.IsChecked = false;
+        OnFlatArchive(FlatArchiveMenu, new RoutedEventArgs());
         await OpenItem(entries.Single(item => item.IsDirectory && item.Name == "папка Ω"));
         SaveFavorite(2);
         await Navigate(fixture);

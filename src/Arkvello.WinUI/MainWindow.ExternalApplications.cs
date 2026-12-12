@@ -24,12 +24,53 @@ public sealed partial class MainWindow
         using var process = Process.Start(application.CreateStartInfo(files));
     }
 
+    private async void OnOpenOutside(object sender, RoutedEventArgs e)
+    {
+        if (CurrentItem() is { } item) await OpenOutside(item);
+    }
+
+    private async Task OpenOutside(FileEntry item)
+    {
+        if (!SelectionReady || !CanLaunchItem(item)) return;
+        if (archiveSession != null)
+        {
+            configuring = true;
+            try
+            {
+                var dialog = NewDialog("Открыть во внешней программе?", new TextBlock
+                {
+                    Text = item.FullPath + "\n\nWindows откроет временную копию. Открывайте файлы только из доверенных архивов. Для сохранения изменений в архиве используйте F4.",
+                    TextWrapping = TextWrapping.Wrap, MaxWidth = 460
+                }, "Открыть", "Отмена");
+                dialog.DefaultButton = ContentDialogButton.Close;
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || closing) return;
+            }
+            finally { configuring = false; }
+        }
+        await ViewFile(item, system: true);
+    }
+
     private async Task ViewCurrent()
     {
-        if (!SelectionReady || CurrentItem() is not { } item || !CanLaunchItem(item)) return;
+        if (SelectionReady && CurrentItem() is { } item && CanLaunchItem(item)) await ViewFile(item, system: false);
+    }
+
+    private async Task ViewFile(FileEntry item, bool system)
+    {
+        void Launch(string path)
+        {
+            if (system)
+            {
+                using var app = Process.Start(new ProcessStartInfo(path)
+                {
+                    UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!
+                });
+            }
+            else LaunchExternal(viewerCommand, path);
+        }
         if (archiveSession is not { } session)
         {
-            try { LaunchExternal(viewerCommand, item.FullPath); }
+            try { Launch(item.FullPath); }
             catch (Exception error) { ShowError(error.Message); }
             return;
         }
@@ -46,7 +87,7 @@ public sealed partial class MainWindow
             }, showSuccess: false, delayProgress: true);
             if (closing || result?.Succeeded != true || output == null) return;
             tracking = CopyCatalog?.Track(output, item.Name, session.RootPath, recovery: false);
-            LaunchExternal(viewerCommand, output.Path);
+            Launch(output.Path);
             preserve = true;
             var body = new TextBlock
             {

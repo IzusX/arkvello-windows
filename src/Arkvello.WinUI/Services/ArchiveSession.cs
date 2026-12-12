@@ -18,6 +18,8 @@ public sealed class ArchiveSession : IDisposable
     public string DisplayPath { get; }
     public string RootPath => Parent?.RootPath ?? PhysicalPath;
     public ArchiveSourceStamp? RootSourceStamp => Parent == null ? rootSourceStamp : Parent.RootSourceStamp;
+    public ArchiveOpenMode Mode { get; private init; }
+    public bool HasExplicitMode => Mode != ArchiveOpenMode.Automatic || Parent?.HasExplicitMode == true;
     public bool IsClosed => Archive.IsClosed;
     private ArchiveSession(NativeArchive archive, IReadOnlyList<ArchiveEntry> entries,
         string path, string display, ArchiveSession? parent, uint? parentIndex,
@@ -26,7 +28,7 @@ public sealed class ArchiveSession : IDisposable
         Archive = archive; Entries = entries; PhysicalPath = path; DisplayPath = display;
         Parent = parent; ParentIndex = parentIndex; ParentFolder = parentFolder; this.temporary = temporary;
     }
-    public static (ArchiveSession? Session, ArchiveResult Result) Open(string path, ArchiveJob job, bool captureSource = false)
+    public static (ArchiveSession? Session, ArchiveResult Result) Open(string path, ArchiveJob job, bool captureSource = false, ArchiveOpenMode mode = ArchiveOpenMode.Automatic)
     {
         path = Path.GetFullPath(path);
         // Keep the root bytes stable for this session, even if the codec
@@ -34,7 +36,7 @@ public sealed class ArchiveSession : IDisposable
         FileStream? source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            var opened = OpenLevel(path, path, null, null, "", null, job);
+            var opened = OpenLevel(path, path, null, null, "", null, job, mode);
             if (opened.Session == null) return opened;
             try
             {
@@ -54,15 +56,15 @@ public sealed class ArchiveSession : IDisposable
                 rootSource ?? throw new ObjectDisposedException(nameof(ArchiveSession)), job);
 
     private static (ArchiveSession? Session, ArchiveResult Result) OpenLevel(string path, string display,
-        ArchiveSession? parent, uint? index, string folder, ArchiveTemporaryFile? temporary, ArchiveJob job)
+        ArchiveSession? parent, uint? index, string folder, ArchiveTemporaryFile? temporary, ArchiveJob job, ArchiveOpenMode mode)
     {
         NativeArchive? candidate = null;
         try
         {
-            var opened = NativeArchive.Open(path, job); candidate = opened.Archive;
+            var opened = NativeArchive.Open(path, job, checksum: false, mode); candidate = opened.Archive;
             if (candidate == null) return (null, opened.Result);
             var entries = candidate.ReadEntries(job);
-            var session = new ArchiveSession(candidate, entries, path, display, parent, index, folder, temporary);
+            var session = new ArchiveSession(candidate, entries, path, display, parent, index, folder, temporary) { Mode = mode };
             candidate = null;
             return (session, new(0, job.Issues));
         }
@@ -71,7 +73,7 @@ public sealed class ArchiveSession : IDisposable
     }
 
     public (ArchiveSession? Session, ArchiveResult Result) OpenChild(uint index, ArchiveJob job,
-        string parentFolder = "", string? temporaryRoot = null)
+        string parentFolder = "", string? temporaryRoot = null, ArchiveOpenMode mode = ArchiveOpenMode.Automatic)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         var item = Entries.Single(e => e.Index == index);
@@ -82,7 +84,7 @@ public sealed class ArchiveSession : IDisposable
             var exported = Archive.ExportItem(index, file.Path, job);
             if (!exported.Succeeded) return (null, exported);
             var opened = OpenLevel(file.Path, DisplayPath + " › " + item.Path,
-                this, index, parentFolder, file, job);
+                this, index, parentFolder, file, job, mode);
             transferred = opened.Session != null;
             return opened;
         }
